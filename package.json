@@ -1,0 +1,23 @@
+{
+  "name": "skyping",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A shared flight tracker for travelers and their people.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "node --watch server.js",
+    "start": "node server.js",
+    "migrate": "node scripts/migrate.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "dotenv": "^16.5.0",
+    "express": "^5.1.0",
+    "express-rate-limit": "^8.1.0",
+    "helmet": "^8.1.0",
+    "sql.js": "^1.13.0"
+  }
+}

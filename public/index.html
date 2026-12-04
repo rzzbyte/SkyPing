@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#10263a">
+    <meta name="description" content="Follow a flight together, share the latest available updates, and coordinate an easy pickup.">
+    <title>SkyPing — flights, shared simply</title>
+    <link rel="preconnect" href="https://unpkg.com" crossorigin>
+    <link rel="preconnect" href="https://tile.openstreetmap.org">
+    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+    <script defer src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <script type="module" src="/app.js"></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to content</a>
+    <header class="site-header">
+      <a class="brand" href="/" aria-label="SkyPing home">
+        <span class="brand-mark" aria-hidden="true">S</span>
+        <span>SkyPing</span>
+      </a>
+      <nav class="main-nav" aria-label="Main navigation">
+        <a href="/explore" data-nav="explore">Explore flights</a>
+        <a href="/rooms" data-nav="rooms">My flight rooms</a>
+      </nav>
+      <span class="mode-badge" id="mode-badge" hidden></span>
+    </header>
+    <main id="main-content" tabindex="-1">
+      <div id="app" class="page-shell" aria-live="polite">
+        <p class="loading-state">Getting SkyPing ready…</p>
+      </div>
+    </main>
+    <footer class="site-footer">
+      <span>SkyPing · Travel together, all the way home.</span>
+      <span>Flight details are shown as reported by the selected data source.</span>
+    </footer>
+  </body>
+</html>

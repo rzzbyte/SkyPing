@@ -1,0 +1,11 @@
+node_modules/
+node_modules - Copy/
+Downloads/
+.env
+.env.*
+!.env.example
+data/*.sqlite
+data/*.sqlite-*
+npm-debug.log*
+.DS_Store
+Thumbs.db
