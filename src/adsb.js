@@ -1,0 +1,66 @@
+// Public aircraft observations. A callsign can be reused, so rooms also pin the aircraft and UTC day.
+const base = "https://api.adsb.lol/v2";
+const operators = { AA: "AAL", UA: "UAL", DL: "DAL", B6: "JBU", WN: "SWA", AS: "ASA", F9: "FFT", AC: "ACA", BA: "BAW", LH: "DLH", AF: "AFR" };
+const utcDay = () => new Date().toISOString().slice(0, 10);
+const number = value => typeof value === "number" && Number.isFinite(value) ? value : null;
+
+export function adsbProvider(fetchImpl, ProviderError) {
+  let nearbyCache;
+  async function observations(path) {
+    let report;
+    try {
+      const response = await fetchImpl(base + path, { signal: AbortSignal.timeout(8000), headers: { Accept: "application/json" } });
+      if (response.status === 429) throw new ProviderError("The live feed is busy. Try again shortly.", 429);
+      if (!response.ok) throw Error();
+      report = await response.json();
+      if (!Array.isArray(report.ac) || number(report.now) === null) throw Error();
+    } catch (error) {
+      if (error instanceof ProviderError) throw error;
+      throw new ProviderError("The ADS-B receiver feed is unavailable. Try again shortly.");
+    }
+    return report.ac.flatMap(row => {
+      const ident = (row.flight || "").trim().toUpperCase();
+      if (!/^[A-Z]{3}\d{1,4}[A-Z]?$/.test(ident) || !/^[0-9a-f]{6}$/.test(row.hex)) return [];
+      if (number(row.lat) === null || Math.abs(row.lat) > 90 || number(row.lon) === null || Math.abs(row.lon) > 180) return [];
+      if (number(row.seen_pos) === null || row.seen_pos < 0) return [];
+      const time = report.now - row.seen_pos * 1000;
+      if (Date.now() - time > 180000 || time > Date.now() + 15000) return [];
+      const timestamp = new Date(time).toISOString();
+      const flightDate = timestamp.slice(0, 10);
+      const ground = row.alt_baro === "ground";
+      return [{
+        flightNumber: ident, flightDate, providerFlightId: `adsb:${flightDate}:${ident}:${row.hex}`,
+        airlineStatus: ground ? "On ground" : number(row.alt_baro) === null ? "In coverage" : "Airborne",
+        arrival: null, departureTime: null, origin: {}, destination: {}, aircraftType: row.t || null,
+        position: { latitude: row.lat, longitude: row.lon, timestamp, groundspeedKnots: number(row.gs),
+          altitudeHundredsOfFeet: number(row.alt_baro) === null ? null : row.alt_baro / 100,
+          heading: number(row.track) }
+      }];
+    });
+  }
+  async function searchFlights(value, date) {
+    if (date !== utcDay()) throw new ProviderError("Receiver tracking is available for today (UTC) only.", 400);
+    const compact = value.replace(/\s/g, "").toUpperCase();
+    const ident = compact.replace(/^([A-Z0-9]{2})(?=\d)/, prefix => operators[prefix] || prefix);
+    return (await observations("/callsign/" + encodeURIComponent(ident))).filter(f => f.flightNumber === ident && f.flightDate === date);
+  }
+  return {
+    mode: "adsb", searchFlights,
+    async nearby() {
+      if (nearbyCache?.expires > Date.now()) return nearbyCache.flights;
+      const rows = await observations("/lat/40.64/lon/-73.78/dist/35");
+      const eligible = rows.filter(f => Object.values(operators).includes(f.flightNumber.slice(0, 3)) && f.flightDate === utcDay())
+        .sort((a, b) => (b.position.groundspeedKnots ?? 0) - (a.position.groundspeedKnots ?? 0));
+      const flights = [...new Set(eligible.map(f => f.flightNumber))].slice(0, 6);
+      nearbyCache = { expires: Date.now() + 30000, flights };
+      return flights;
+    },
+    async getFlight(id, snapshot) {
+      const parts = /^adsb:(\d{4}-\d{2}-\d{2}):([A-Z]{3}\d{1,4}[A-Z]?):([0-9a-f]{6})$/.exec(id);
+      if (!parts || parts[1] !== utcDay() || snapshot.flightDate !== parts[1]) throw new ProviderError("This tracking session has ended.", 404);
+      const flight = (await searchFlights(parts[2], parts[1])).find(f => f.providerFlightId === id);
+      if (!flight) throw new ProviderError("No recent receiver position is available for this aircraft.", 404);
+      return flight;
+    }
+  };
+}

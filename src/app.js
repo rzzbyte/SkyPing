@@ -72,6 +72,13 @@ export function createApp({ database, provider, mode, cacheSeconds = 60 }) {
     }
   });
 
+  app.get("/api/flights/nearby", searchLimiter, async (request, response, next) => {
+    try {
+      if (!provider.nearby) return response.status(404).json({ error: { message: "Nearby tracking requires ADS-B mode." } });
+      response.json({ data: await provider.nearby() });
+    } catch (error) { next(error); }
+  });
+
   app.get("/api/flights", searchLimiter, async (request, response, next) => {
     const flightNumber = typeof request.query.flightNumber === "string"
       ? request.query.flightNumber.trim().toUpperCase()
@@ -234,25 +241,27 @@ export function createApp({ database, provider, mode, cacheSeconds = 60 }) {
   async function getTracking(room) {
     const cached = database.getCachedTracking(room.provider_flight_id);
     const now = Date.now();
+    const snapshot = { ...parseFlightSnapshot(room.flight_snapshot), flightDate: room.flight_date };
+    const source = snapshot.demoFixture ? "demo" : room.provider_flight_id.startsWith("adsb:") ? "adsb" : "live";
+    if (source !== mode) return { data: cached?.payload || snapshot, fetchedAt: cached?.fetchedAt || room.created_at,
+      stale: true, warning: "This room uses a different flight source. Showing its saved report." };
     if (cached && Date.parse(cached.expiresAt) > now) {
       return { data: cached.payload, fetchedAt: cached.fetchedAt, stale: false };
     }
     try {
-      const data = await provider.getFlight(room.provider_flight_id, parseFlightSnapshot(room.flight_snapshot));
+      const data = await provider.getFlight(room.provider_flight_id, snapshot);
       const fetchedAt = new Date().toISOString();
       const expiresAt = new Date(Date.now() + cacheSeconds * 1000).toISOString();
       database.saveTracking(room.provider_flight_id, data, fetchedAt, expiresAt);
       return { data, fetchedAt, stale: false };
     } catch (error) {
-      if (cached) {
-        return {
-          data: cached.payload,
-          fetchedAt: cached.fetchedAt,
-          stale: true,
-          warning: "The latest refresh failed. Showing the last successfully received flight data."
-        };
-      }
-      throw error;
+      if (!(error instanceof FlightProviderError) && !cached) throw error;
+      return {
+        data: cached?.payload || snapshot,
+        fetchedAt: cached?.fetchedAt || room.created_at,
+        stale: true,
+        warning: "The latest refresh failed. Showing the last successfully received flight data."
+      };
     }
   }
 
