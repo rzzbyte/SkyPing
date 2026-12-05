@@ -37,8 +37,8 @@ export function createScheduleLookup(fetchImpl) {
     if (selectedId) url.searchParams.set("flightId", selectedId);
     const tracker = await page(url.href);
     const records = [tracker.flight];
-    if (!selectedId) {
-      const list = tracker.otherDays?.find(d => String(d.year) === year && d.date1 === day + "-" + months[+month - 1]);
+    if (!selectedId && Array.isArray(tracker.otherDays)) {
+      const list = tracker.otherDays.find(d => String(d.year) === year && d.date1 === day + "-" + months[+month - 1]);
       const ids = new Set((list?.flights || []).map(f => new URL(f.url, base).searchParams.get("flightId")));
       for (const id of ids) {
         if (!/^\d+$/.test(id) || id === String(tracker.flight?.flightId)) continue;

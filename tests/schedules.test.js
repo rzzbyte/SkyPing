@@ -8,11 +8,11 @@ const scheduled = { flightId: 123, ticketHeader: { carrier: { fs: "WN" }, flight
   status: { status: "Scheduled" }, departureAirport: { iata: "SFO", gate: "D6", terminal: "2" },
   arrivalAirport: { iata: "DEN" }, positional: { flexTrack: { tailNumber: "N123AB" } } };
 
-function providerFor(flight, radarAvailable = true) {
+function providerFor(flight, radarAvailable = true, otherDays = []) {
   return createFlightProvider({ mode: "adsb", fetchImpl: async url => {
     if (url.includes("flightstats.com")) {
       assert.ok(url.includes("/WN/4578?"));
-      const state = { props: { initialState: { flightTracker: { flight, otherDays: [] } } } };
+      const state = { props: { initialState: { flightTracker: { flight, otherDays } } } };
       return new Response("<script>__NEXT_DATA__ = " + JSON.stringify(state) + ";__NEXT_LOADED_PAGES__=[];</script>");
     }
     if (!radarAvailable) return new Response("", { status: 503 });
@@ -41,4 +41,9 @@ test("only the active scheduled leg can receive a matching aircraft fix", async 
   const active = { ...scheduled, status: { status: "Departed" } };
   assert.equal((await find(active)).position.latitude, 39);
   assert.equal((await find({ ...active, positional: {} })).position, null);
+});
+
+test("an empty FlightStats calendar returns no matches for the requested date", async () => {
+  const future = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10);
+  assert.deepEqual(await providerFor({}, true, "").searchFlights("WN4578", future), []);
 });
