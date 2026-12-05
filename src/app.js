@@ -242,7 +242,7 @@ export function createApp({ database, provider, mode, cacheSeconds = 60 }) {
     const cached = database.getCachedTracking(room.provider_flight_id);
     const now = Date.now();
     const snapshot = { ...parseFlightSnapshot(room.flight_snapshot), flightDate: room.flight_date };
-    const source = snapshot.demoFixture ? "demo" : room.provider_flight_id.startsWith("adsb:") ? "adsb" : "live";
+    const source = snapshot.demoFixture ? "demo" : /^(adsb|schedule):/.test(room.provider_flight_id) ? "adsb" : "live";
     if (source !== mode) return { data: cached?.payload || snapshot, fetchedAt: cached?.fetchedAt || room.created_at,
       stale: true, warning: "This room uses a different flight source. Showing its saved report." };
     if (cached && Date.parse(cached.expiresAt) > now) {

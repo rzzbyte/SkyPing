@@ -1,3 +1,4 @@
+import { createScheduleLookup } from "./schedules.js";
 // Public aircraft observations. A callsign can be reused, so rooms also pin the aircraft and UTC day.
 const base = "https://api.adsb.lol/v2";
 const operators = { AA: "AAL", UA: "UAL", DL: "DAL", B6: "JBU", WN: "SWA", AS: "ASA", F9: "FFT", AC: "ACA", BA: "BAW", LH: "DLH", AF: "AFR" };
@@ -5,6 +6,7 @@ const utcDay = () => new Date().toISOString().slice(0, 10);
 const number = value => typeof value === "number" && Number.isFinite(value) ? value : null;
 
 export function adsbProvider(fetchImpl, ProviderError) {
+  const lookup = createScheduleLookup(fetchImpl);
   let nearbyCache;
   async function observations(path) {
     let report;
@@ -31,18 +33,40 @@ export function adsbProvider(fetchImpl, ProviderError) {
       return [{
         flightNumber: ident, flightDate, providerFlightId: `adsb:${flightDate}:${ident}:${row.hex}`,
         airlineStatus: ground ? "On ground" : number(row.alt_baro) === null ? "In coverage" : "Airborne",
-        arrival: null, departureTime: null, origin: {}, destination: {}, aircraftType: row.t || null,
+        arrival: null, departureTime: null, origin: {}, destination: {}, aircraftType: row.t || null, registration: row.r || null,
         position: { latitude: row.lat, longitude: row.lon, timestamp, groundspeedKnots: number(row.gs),
           altitudeHundredsOfFeet: number(row.alt_baro) === null ? null : row.alt_baro / 100,
           heading: number(row.track) }
       }];
     });
   }
-  async function searchFlights(value, date) {
-    if (date !== utcDay()) throw new ProviderError("Receiver tracking is available for today (UTC) only.", 400);
+  async function fixes(ident) {
+    return (await observations("/callsign/" + encodeURIComponent(ident))).filter(f => f.flightNumber === ident);
+  }
+  async function searchFlights(value, date, selectedId) {
     const compact = value.replace(/\s/g, "").toUpperCase();
-    const ident = compact.replace(/^([A-Z0-9]{2})(?=\d)/, prefix => operators[prefix] || prefix);
-    return (await observations("/callsign/" + encodeURIComponent(ident))).filter(f => f.flightNumber === ident && f.flightDate === date);
+    const airlineNumber = compact.replace(/^[A-Z]{3}/, prefix =>
+      Object.keys(operators).find(key => operators[key] === prefix) || prefix);
+    const callsign = compact.replace(/^([A-Z0-9]{2})(?=\d)/, prefix => operators[prefix] || prefix);
+    const today = utcDay();
+    const nearToday = Math.abs(Date.parse(date) - Date.parse(today)) <= 86400000;
+    const hasCallsign = /^[A-Z]{3}\d/.test(callsign);
+    const [schedule, radar] = await Promise.allSettled([
+      lookup(airlineNumber, date, selectedId), nearToday && hasCallsign ? fixes(callsign) : []
+    ]);
+    const observed = radar.status === "fulfilled" ? radar.value : [];
+    if (schedule.status === "fulfilled" && schedule.value.length) {
+      return schedule.value.map(f => {
+        // Multiple legs can reuse both the callsign and the same physical aircraft.
+        const active = ["Departed", "En Route", "Airborne", "Active"].includes(f.airlineStatus);
+        const fix = active && f.registration && observed.find(o => o.registration === f.registration);
+        return { ...f, position: fix?.position || null };
+      });
+    }
+    if (!selectedId && date === today && observed.length) return observed.filter(f => f.flightDate === date);
+    if (schedule.status === "rejected") throw new ProviderError("The flight schedule could not be reached. Please try again.");
+    if (radar.status === "rejected") throw new ProviderError("No scheduled match was found and the aircraft position feed is unavailable.");
+    return [];
   }
   return {
     mode: "adsb", searchFlights,
@@ -56,9 +80,16 @@ export function adsbProvider(fetchImpl, ProviderError) {
       return flights;
     },
     async getFlight(id, snapshot) {
+      const scheduled = /^schedule:(\d{4}-\d{2}-\d{2}):([A-Z0-9]{2}\d{1,4}):(\d+)$/.exec(id);
+      if (scheduled) {
+        if (snapshot.flightDate !== scheduled[1]) throw new ProviderError("Selected flight date changed.", 400);
+        const [flight] = await searchFlights(scheduled[2], scheduled[1], scheduled[3]);
+        if (!flight) throw new ProviderError("The selected scheduled flight is unavailable.", 404);
+        return flight;
+      }
       const parts = /^adsb:(\d{4}-\d{2}-\d{2}):([A-Z]{3}\d{1,4}[A-Z]?):([0-9a-f]{6})$/.exec(id);
       if (!parts || parts[1] !== utcDay() || snapshot.flightDate !== parts[1]) throw new ProviderError("This tracking session has ended.", 404);
-      const flight = (await searchFlights(parts[2], parts[1])).find(f => f.providerFlightId === id);
+      const flight = (await fixes(parts[2])).find(f => f.providerFlightId === id);
       if (!flight) throw new ProviderError("No recent receiver position is available for this aircraft.", 404);
       return flight;
     }

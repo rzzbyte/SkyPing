@@ -19,7 +19,9 @@ The local database is saved at `data/skyping.sqlite`. To use another location, s
 
 ## Flight data
 
-The default is `FLIGHT_DATA_MODE=adsb`. Explore lists airline callsigns recently seen within 35 nautical miles of JFK. Select one or type a callsign to search across receiver coverage. Common airline numbers such as UA215 also work. The free feed provides the UTC observation time, coordinates, and, when reported, altitude, ground speed and aircraft type. SkyPing accepts positions up to three minutes old at lookup and shows the timestamp on the map. Each room follows one callsign and aircraft address for its observation day (UTC). After coverage ends, the last successful report is labeled as saved. The feed supplies neither a verified route nor an ETA. The JFK weather button reads the current NOAA station observation independently of the aircraft’s destination. [ADS-B.lol API](https://api.adsb.lol/docs) · [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/) · [NOAA weather API](https://aviationweather.gov/data/api/)
+The default is `FLIGHT_DATA_MODE=adsb`. Enter an airline flight number and the local departure date to find a scheduled flight before boarding. SkyPing reads the public FlightStats tracker page for that date, including route, times, status and any published terminal or gate. A shared room pins the specific flight record. FlightStats page availability and markup can change. [FlightStats tracker](https://www.flightstats.com/v2/flight-tracker/search)
+
+Explore also lists callsigns observed within 35 nautical miles of JFK. Aircraft positions come from ADS-B.lol. For a scheduled flight, the map uses a recent observation matching the active leg’s callsign and aircraft registration. A scheduled room works without coordinates. When only a receiver observation is available, SkyPing shows its timestamp and telemetry. JFK area weather is an independent NOAA station observation. [ADS-B.lol API](https://api.adsb.lol/docs) · [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/) · [NOAA weather API](https://aviationweather.gov/data/api/)
 
 Set `FLIGHT_DATA_MODE=demo` to explore scheduled, airborne, landed, canceled, and missing-position examples offline. The interface labels each fixture. Map tiles and weather still require internet access.
 
@@ -74,7 +76,8 @@ Flight search is limited to 20 requests per minute per client, and other public 
 ```text
 server.js                 Express startup
 src/app.js                HTTP routes, validation, and access checks
-src/adsb.js               Key-free live aircraft receiver adapter
+src/adsb.js               Schedule and receiver lookup
+src/schedules.js          Dated FlightStats departures and airport information
 src/flight-service.js     Provider selection, demo and optional FlightAware adapters
 src/database.js           SQLite initialization and migration runner
 migrations/               Versioned SQL schema

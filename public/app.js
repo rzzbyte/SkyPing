@@ -82,13 +82,13 @@ function renderHome() {
 
 async function renderExplore() {
   const receiver = currentConfig.mode === "adsb";
-  const date = receiver ? new Date().toISOString().slice(0, 10) : localDateToday();
+  const date = localDateToday();
   app.innerHTML = `
-    <section class="page-heading"><div><p class="eyebrow">Find your flight</p><h1>Explore flights</h1><p>${receiver ? "Search for an aircraft transmitting now, or choose a flight recently seen near JFK." : "Search by flight number and date, then choose a departure."}</p></div></section>
+    <section class="page-heading"><div><p class="eyebrow">Find your flight</p><h1>Explore flights</h1><p>${receiver ? "Find your scheduled flight, even before boarding, or choose an aircraft recently seen near JFK." : "Search by flight number and date, then choose a departure."}</p></div></section>
     ${modeNote()}
     <form class="search-panel" id="search-form">
       <label class="field"><span>Flight number</span><input id="flight-number" name="flightNumber" type="text" inputmode="text" autocomplete="off" placeholder="e.g. AAL100" maxlength="9" required aria-describedby="search-hint"></label>
-      <label class="field"><span>${receiver ? "Observation date (UTC)" : "Flight date"}</span><input id="flight-date" name="date" type="date" value="${escapeHtml(date)}" ${receiver ? "readonly" : ""} required></label>
+      <label class="field"><span>Departure date</span><input id="flight-date" name="date" type="date" value="${escapeHtml(date)}" required></label>
       <button class="button button-primary" type="submit"><span>Search flights</span><span aria-hidden="true">→</span></button>
       <p class="field-hint" id="search-hint">${receiver ? "Enter a radio callsign such as UAL215, or an airline number such as UA215." : "Multiple departures with the same number are listed separately."}</p>
     </form>
@@ -97,6 +97,12 @@ async function renderExplore() {
     <section id="flight-results" class="results-section" aria-label="Flight search results"></section>
   `;
   document.querySelector("#search-form").addEventListener("submit", searchFlights);
+  const query = new URLSearchParams(window.location.search);
+  if (query.has("flightNumber")) {
+    document.querySelector("#flight-number").value = query.get("flightNumber");
+    if (/^\d{4}-\d{2}-\d{2}$/.test(query.get("date"))) document.querySelector("#flight-date").value = query.get("date");
+    document.querySelector("#search-form").requestSubmit();
+  }
   if (receiver) {
     const nearby = document.querySelector("#nearby");
     try {
@@ -109,6 +115,7 @@ async function renderExplore() {
         button.textContent = callsign;
         button.addEventListener("click", () => {
           document.querySelector("#flight-number").value = callsign;
+          document.querySelector("#flight-date").value = localDateToday();
           document.querySelector("#search-form").requestSubmit();
         });
         nearby.append(button);
@@ -131,6 +138,7 @@ async function searchFlights(event) {
   const formData = new FormData(form);
   const flightNumber = String(formData.get("flightNumber")).trim().toUpperCase();
   const date = String(formData.get("date"));
+  history.replaceState(null, "", "/explore?" + new URLSearchParams({ flightNumber, date }));
   results.innerHTML = `<p class="inline-loading"><span class="spinner" aria-hidden="true"></span>Finding available flights…</p>`;
   status.textContent = "Searching for flights.";
   form.querySelector("button").disabled = true;
@@ -139,7 +147,7 @@ async function searchFlights(event) {
     const flights = result.data.flights.map((flight) => ({ ...flight, flightDate: date }));
     status.textContent = `${flights.length} flight${flights.length === 1 ? "" : "s"} found.`;
     if (!flights.length) {
-      results.innerHTML = `<div class="empty-state"><span class="empty-icon" aria-hidden="true">⌕</span><h2>No matching flights found</h2><p>${currentConfig.mode === "adsb" ? "No recent receiver position matched that callsign. Choose another flight seen near JFK, or try again later." : "Check the flight number and date, or try another date."}</p></div>`;
+      results.innerHTML = `<div class="empty-state"><span class="empty-icon" aria-hidden="true">⌕</span><h2>No matching flights found</h2><p>${currentConfig.mode === "adsb" ? "No matching departure or aircraft observation was found. Check the flight number and local departure date." : "Check the flight number and date, or try another date."}</p></div>`;
       return;
     }
     results.innerHTML = `<div class="results-heading"><div><p class="eyebrow">Available instances</p><h2>${flights.length} flight${flights.length === 1 ? "" : "s"} found for ${escapeHtml(flightNumber)}</h2></div><span class="result-date">${escapeHtml(formatDateOnly(date))}</span></div><div class="flight-list">${flights.map((flight, index) => flightCard(flight, index)).join("")}</div>`;
@@ -185,6 +193,14 @@ function positionText(flight) {
   return parts.join(" · ");
 }
 
+function boardingDetails(flight, showTime = false) {
+  if (!flight.scheduleUrl) return "";
+  const airportDetails = [flight.origin.terminal && "Terminal " + flight.origin.terminal,
+    flight.origin.gate ? "Gate " + flight.origin.gate : "Gate unavailable"].filter(Boolean).join(" · ");
+  return `<p><strong>Departure</strong> · ${showTime ? escapeHtml(formatFlightTime(flight.departureTime, flight.origin.timezone)) + " · " : ""} ${escapeHtml(airportDetails)}</p>
+    <p class="small-copy"><a href="${escapeHtml(flight.scheduleUrl)}" target="_blank" rel="noreferrer">FlightStats schedule and status</a></p>`;
+}
+
 function flightCard(flight, index) {
   const origin = flight.origin || {};
   const destination = flight.destination || {};
@@ -195,6 +211,7 @@ function flightCard(flight, index) {
         ${flight.providerFlightId.startsWith("adsb:") ? `<h2>${escapeHtml(flight.aircraftType || "Aircraft")} · Receiver observation</h2><p>${escapeHtml(positionText(flight))}</p><p class="small-copy">Route and arrival time unavailable from this feed.</p>` : `        <div class="route-display route-display-small"><span>${escapeHtml(origin.code || "—")}</span><i aria-hidden="true"></i><span>${escapeHtml(destination.code || "—")}</span></div>
         <div class="route-cities"><span>${escapeHtml(origin.city || origin.name || "Origin unavailable")}</span><span>${escapeHtml(destination.city || destination.name || "Destination unavailable")}</span></div>
         <div class="flight-times"><span><small>DEPARTURE · ${escapeHtml(origin.timezone || "time zone unavailable")}</small><strong>${escapeHtml(formatFlightTime(flight.departureTime, origin.timezone || "UTC"))}</strong></span><span><small>${escapeHtml(arrivalKindLabel(flight.arrival))} · ${escapeHtml(destination.timezone || "time zone unavailable")}</small><strong>${escapeHtml(formatFlightTime(flight.arrival?.time, destination.timezone || "UTC"))}</strong></span></div>`}
+        ${boardingDetails(flight)}
         ${destination.station ? `<div class="airport-weather"><button class="text-button" type="button" data-weather="${escapeHtml(destination.station)}">Current weather at ${escapeHtml(destination.code)}</button><p role="status"></p></div>` : currentConfig.mode === "adsb" ? `<div class="airport-weather"><button class="text-button" type="button" data-weather="KJFK">Check JFK area weather</button><p role="status"></p></div>` : ""}
         ${flight.position ? `<p class="position-hint"><span class="live-dot"></span> Latest reported position available · ${escapeHtml(formatClockTime(flight.position.timestamp))}</p>` : `<p class="position-hint muted-copy">No reported position available for this flight.</p>`}
       </div>
@@ -370,6 +387,7 @@ function displayRoom({ room, tracking }, shareId) {
     ${flight.demoFixture ? `<div class="notice notice-demo"><strong>DEMO DATA</strong><span>This is a deterministic example, not a live aircraft report.</span></div>` : ""}
     ${tracking.stale ? `<div class="notice notice-warning" role="status"><strong>Showing saved flight data</strong><span>${escapeHtml(tracking.warning || "The latest refresh failed. Showing the last successful data.")}</span></div>` : ""}
     <section class="pickup-section"><div><h2>Pickup plan</h2><p>${room.pickupNote ? escapeHtml(room.pickupNote) : "No pickup note has been added yet."}</p></div>${owner ? `<a class="button button-outline" href="/rooms/${encodeURIComponent(shareId)}/edit">Edit pickup plan</a>` : ""}</section>
+    ${boardingDetails(flight, true)}
     <div class="room-metrics">
       <article class="metric-card arrival-metric"><span class="metric-label">${escapeHtml(arrivalKindLabel(arrival))}</span><strong>${escapeHtml(arrivalLocal)}</strong><small>${receiver ? "ROUTE AND ETA UNAVAILABLE FROM THIS FEED" : "YOUR LOCAL TIME · " + escapeHtml(getViewerTimeZone())}</small>${arrival?.time && destination.timezone ? `<span class="destination-time">Destination time: ${escapeHtml(arrivalDestination)} · ${escapeHtml(destination.timezone)}</span>` : ""}</article>
       <article class="metric-card"><span class="metric-label">Flight status</span><strong>${escapeHtml(flight.airlineStatus || "Unavailable")}</strong><small>${receiver ? "RECEIVER OBSERVATION" : "AIRLINE FLIGHT STATUS"}</small></article>
@@ -379,7 +397,7 @@ function displayRoom({ room, tracking }, shareId) {
       ${flight.position ? `<div class="position-summary"><span><strong>${escapeHtml(flight.position.latitude.toFixed(3))}, ${escapeHtml(flight.position.longitude.toFixed(3))}</strong><small>Reported ${escapeHtml(formatFlightTime(flight.position.timestamp))}</small></span><span>${flight.position.altitudeHundredsOfFeet == null ? "" : `<strong>${escapeHtml(Math.round(flight.position.altitudeHundredsOfFeet * 100).toLocaleString())} ft</strong><small>Reported altitude</small>`}</span><span>${flight.position.groundspeedKnots == null ? "" : `<strong>${escapeHtml(String(flight.position.groundspeedKnots))} kt</strong><small>Reported ground speed</small>`}</span></div><div class="map-frame"><div id="flight-map" aria-label="Map showing the latest reported aircraft position"></div><p class="map-attribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a></p></div>` : `<div class="no-position"><div class="no-position-icon" aria-hidden="true">⌖</div><div><h3>No reported position available</h3><p>${escapeHtml(noPositionMessage(flight.airlineStatus))} Flight details and arrival estimates are shown when available.</p></div></div>`}
     </section>
     <p id="refresh-message" class="refresh-message" aria-live="polite"></p>
-    <p class="disclaimer">${flight.demoFixture ? "Classroom example flight." : receiver ? adsbCredit() : "Flight data from FlightAware AeroAPI."} ${tracking.stale ? "The data shown above may be out of date." : ""}</p>
+    <p class="disclaimer">${flight.demoFixture ? "Classroom example flight." : receiver || flight.scheduleUrl ? adsbCredit() : "Flight data from FlightAware AeroAPI."} ${tracking.stale ? "The data shown above may be out of date." : ""}</p>
   `;
   document.querySelector("#share-room").addEventListener("click", (event) => shareRoom(shareId, event.currentTarget));
   document.querySelector("#refresh-room").addEventListener("click", () => refreshRoom(shareId, true));
@@ -522,7 +540,7 @@ function adsbCredit() {
 }
 
 function modeNote() {
-  if (currentConfig.mode === "adsb") return `<div class="notice notice-live"><strong>LIVE ADS-B</strong><span>${adsbCredit()}</span></div>`;
+  if (currentConfig.mode === "adsb") return `<div class="notice notice-live"><strong>LIVE FLIGHT DATA</strong><span>Schedules from FlightStats · ${adsbCredit()}</span></div>`;
   return currentConfig.mode === "demo"
     ? `<div class="notice notice-demo"><strong>DEMO MODE</strong><span>Example flight data is clearly labeled and is not live aircraft tracking.</span></div>`
     : `<div class="notice notice-live"><strong>FLIGHTAWARE AEROAPI</strong><span>Live flight data depends on your configured AeroAPI access and current provider availability.</span></div>`;
