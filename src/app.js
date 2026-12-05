@@ -31,10 +31,11 @@ export function createApp({ database, provider, mode, cacheSeconds = 60 }) {
   app.use(helmet({
     contentSecurityPolicy: {
       directives: {
+        upgradeInsecureRequests: null, // The classroom demo also runs over local HTTP.
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "https://unpkg.com"],
-        styleSrc: ["'self'", "https://unpkg.com", "'unsafe-inline'"],
-        imgSrc: ["'self'", "data:", "https://unpkg.com", "https://*.tile.openstreetmap.org"],
+        scriptSrc: ["'self'"],
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", "data:", "https://tile.openstreetmap.org"],
         connectSrc: ["'self'"],
         objectSrc: ["'none'"],
         baseUri: ["'self'"],
@@ -46,6 +47,29 @@ export function createApp({ database, provider, mode, cacheSeconds = 60 }) {
 
   app.get("/api/config", (request, response) => {
     response.json({ data: { mode, refreshSeconds: cacheSeconds } });
+  });
+
+  app.get("/api/weather/:station", searchLimiter, async (request, response) => {
+    const station = request.params.station;
+    if (!/^[A-Z][A-Z0-9]{3}$/.test(station)) {
+      return response.status(400).json({ error: { message: "Choose a valid airport station." } });
+    }
+    try {
+      const upstream = await fetch(`https://aviationweather.gov/api/data/metar?ids=${station}&format=json`, {
+        headers: { "User-Agent": "SkyPing-CIS355/1.0", Accept: "application/json" },
+        signal: AbortSignal.timeout(6000)
+      });
+      if (!upstream.ok) throw new Error("Weather service unavailable");
+      const rows = upstream.status === 204 ? [] : await upstream.json();
+      const observation = rows.find(row => row.icaoId === station);
+      response.set("Cache-Control", "public, max-age=300");
+      return response.json({ data: observation ? {
+        station, time: new Date(observation.obsTime * 1000).toISOString(),
+        temperature: observation.temp, wind: observation.wspd
+      } : null });
+    } catch {
+      return response.status(503).json({ error: { message: "Airport weather is unavailable. Try again later." } });
+    }
   });
 
   app.get("/api/flights", searchLimiter, async (request, response, next) => {
@@ -183,6 +207,7 @@ export function createApp({ database, provider, mode, cacheSeconds = 60 }) {
     response.status(404).json({ error: { code: "NOT_FOUND", message: "API route not found." } });
   });
 
+  app.use("/map-assets", express.static("node_modules/leaflet/dist"));
   app.use(express.static("public", { index: false, maxAge: mode === "live" ? "1h" : 0 }));
   app.use((request, response, next) => {
     if (request.method !== "GET" || request.path.startsWith("/api/")) return next();

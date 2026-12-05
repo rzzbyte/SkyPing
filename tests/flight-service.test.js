@@ -100,3 +100,10 @@ test("live provider rate limits are clear and never fall back to demo data", asy
       && !error.message.includes("server-only-test-key")
   );
 });
+
+test("a partial position leaves the map unavailable and zero is a valid coordinate", () => {
+  for (const latitude of [null, "", " "]) {
+    assert.equal(normalizeFlight({ ...rawFlight, last_position: { latitude, longitude: 15 } }).position, null);
+  }
+  assert.equal(normalizeFlight({ ...rawFlight, last_position: { latitude: 0, longitude: 15 } }).position.latitude, 0);
+});

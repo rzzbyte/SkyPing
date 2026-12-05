@@ -121,8 +121,8 @@ export function normalizeFlight(flight) {
   else if (flight.scheduled_out || flight.scheduled_off) status = "Scheduled";
 
   const position = flight.last_position || (Array.isArray(flight.positions) ? flight.positions.at(-1) : null);
-  const latitude = Number(position?.latitude);
-  const longitude = Number(position?.longitude);
+  const latitude = finiteOrNull(position?.latitude);
+  const longitude = finiteOrNull(position?.longitude);
   const validPosition = position
     && Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
     && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180;
@@ -159,6 +159,7 @@ export function normalizeFlight(flight) {
 
 function normalizeAirport(airport) {
   return {
+    station: airport?.code_icao || null,
     code: airport?.code_iata || airport?.code || airport?.code_icao || null,
     name: airport?.name || null,
     city: airport?.city || null,
@@ -168,7 +169,7 @@ function normalizeAirport(airport) {
 
 function finiteOrNull(value) {
   const number = Number(value);
-  return value == null || !Number.isFinite(number) ? null : number;
+  return value == null || String(value).trim() === "" || !Number.isFinite(number) ? null : number;
 }
 
 function demoFlights(flightNumber, flightDate) {
@@ -205,8 +206,8 @@ function demoFlights(flightNumber, flightDate) {
   };
 
   const routes = [
-    { origin: { code: "JFK", name: "John F. Kennedy International", city: "New York", timezone: "America/New_York" }, destination: { code: "LAX", name: "Los Angeles International", city: "Los Angeles", timezone: "America/Los_Angeles" } },
-    { origin: { code: "JFK", name: "John F. Kennedy International", city: "New York", timezone: "America/New_York" }, destination: { code: "SFO", name: "San Francisco International", city: "San Francisco", timezone: "America/Los_Angeles" } }
+    { origin: { code: "JFK", station: "KJFK", name: "John F. Kennedy International", city: "New York", timezone: "America/New_York" }, destination: { code: "LAX", station: "KLAX", name: "Los Angeles International", city: "Los Angeles", timezone: "America/Los_Angeles" } },
+    { origin: { code: "JFK", station: "KJFK", name: "John F. Kennedy International", city: "New York", timezone: "America/New_York" }, destination: { code: "SFO", station: "KSFO", name: "San Francisco International", city: "San Francisco", timezone: "America/Los_Angeles" } }
   ];
 
   return [

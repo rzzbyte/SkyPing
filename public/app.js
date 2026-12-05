@@ -3,8 +3,7 @@ import { formatClockTime, formatFlightTime, getViewerTimeZone } from "./time.js"
 const OWNER_STORAGE_KEY = "skyping.owner-rooms.v1";
 const TRAVELER_STATUSES = ["Traveling", "Waiting for pickup", "Ready for pickup"];
 const app = document.querySelector("#app");
-let currentConfig = { mode: "demo", refreshSeconds: 60 };
-let roomRefreshTimer;
+let currentConfig;
 
 const path = window.location.pathname.replace(/\/+$/, "") || "/";
 const route = path === "/" ? { name: "home" }
@@ -15,17 +14,13 @@ const route = path === "/" ? { name: "home" }
           : /^\/rooms\/[A-Za-z0-9_-]{32,64}\/edit$/.test(path) ? { name: "edit-room", shareId: path.split("/")[2] }
             : { name: "not-found" };
 
-clearInterval(roomRefreshTimer);
+
 setActiveNavigation(route.name);
 load().catch((error) => showPageError(error.message));
 
 async function load() {
-  try {
-    const configResult = await api("/api/config");
-    currentConfig = configResult.data;
-  } catch {
-    currentConfig = { mode: "demo", refreshSeconds: 60 };
-  }
+  const configResult = await api("/api/config");
+  currentConfig = configResult.data;
   showModeBadge();
 
   if (route.name === "home") return renderHome();
@@ -56,9 +51,8 @@ function renderHome() {
   app.innerHTML = `
     <section class="hero">
       <div class="hero-copy">
-        <p class="eyebrow">A calmer kind of arrival</p>
-        <h1>Know when they’re close.<br><span>Be there when they land.</span></h1>
-        <p class="hero-intro">SkyPing gives travelers and their favorite people one shared place for flight updates, arrival times, and pickup plans.</p>
+        <h1>Plan your <span>airport pickup.</span></h1>
+        <p class="hero-intro">Share a flight’s arrival time and a meeting spot with the person picking you up.</p>
         <div class="hero-actions">
           <a class="button button-primary" href="/explore">Explore flights <span aria-hidden="true">→</span></a>
           <a class="button button-quiet" href="/rooms">Open my flight rooms</a>
@@ -66,24 +60,23 @@ function renderHome() {
         <p class="storage-note">Your rooms and owner access are saved in this browser. Clearing browser storage can remove your management access.</p>
       </div>
       <div class="hero-card" aria-label="Example shared flight update">
-        <div class="hero-card-top"><span class="live-dot"></span><span>One trip. Everyone in the loop.</span><span class="plane-icon" aria-hidden="true">✈</span></div>
+        <div class="hero-card-top"><span class="live-dot"></span><span>Example flight room</span><span class="plane-icon" aria-hidden="true">✈</span></div>
         <div class="route-display"><span>JFK</span><i aria-hidden="true"></i><span>LAX</span></div>
         <div class="route-cities"><span>New York</span><span>Los Angeles</span></div>
         <div class="hero-card-divider"></div>
-        <div class="hero-card-data"><span><small>FLIGHT STATUS</small><strong>Updates when available</strong></span><span><small>PICKUP PLAN</small><strong>Shared with your people</strong></span></div>
-        <div class="hero-card-footer"><span class="status-pill status-airborne"><span class="live-dot"></span> A shared view, not a group chat</span><span aria-hidden="true">↗</span></div>
+        <div class="hero-card-data"><span><small>FLIGHT STATUS</small><strong>Airborne</strong></span><span><small>PICKUP PLAN</small><strong>Arrivals, door 4</strong></span></div>
+        <div class="hero-card-footer"><span class="status-pill status-airborne"><span class="live-dot"></span> Traveling</span><span aria-hidden="true">↗</span></div>
       </div>
     </section>
     <section class="how-section">
-      <div class="section-heading"><p class="eyebrow">Simple from takeoff to pickup</p><h2>Everyone knows the plan.</h2></div>
+      <div class="section-heading"><h2>How a flight room works</h2></div>
       <div class="steps-grid">
-        <article class="step-card"><span class="step-number">01</span><h3>Find the flight</h3><p>Search by flight number and date, then choose the exact departure.</p></article>
-        <article class="step-card"><span class="step-number">02</span><h3>Make a room</h3><p>Add a pickup note and let your friends or family know what to expect.</p></article>
-        <article class="step-card"><span class="step-number">03</span><h3>Share the link</h3><p>Everyone sees the latest available flight details in their own time zone.</p></article>
+        <article class="step-card"><h3>Find the flight</h3><p>Search by flight number and date, then choose the exact departure.</p></article>
+        <article class="step-card"><h3>Make a room</h3><p>Add a pickup note and let your friends or family know what to expect.</p></article>
+        <article class="step-card"><h3>Share the link</h3><p>Everyone sees the latest available flight details in their own time zone.</p></article>
       </div>
     </section>
-    <section class="home-bottom"><div><p class="eyebrow">A shared arrival, minus the guesswork</p><h2>Make the pickup feel easy.</h2></div><a class="button button-dark" href="/explore">Start with a flight <span aria-hidden="true">→</span></a></section>
-    ${modeNote()}
+
   `;
 }
 
@@ -102,8 +95,10 @@ async function renderExplore() {
     <section id="flight-results" class="results-section" aria-label="Flight search results"></section>
   `;
   document.querySelector("#search-form").addEventListener("submit", searchFlights);
-  document.querySelector("#flight-number").value = "AAL100";
-  await searchFlights(new Event("submit"));
+  if (currentConfig.mode === "demo") {
+    document.querySelector("#flight-number").value = "AAL100";
+    await searchFlights(new Event("submit"));
+  }
 }
 
 async function searchFlights(event) {
@@ -128,6 +123,23 @@ async function searchFlights(event) {
       return;
     }
     results.innerHTML = `<div class="results-heading"><div><p class="eyebrow">Available instances</p><h2>${flights.length} flight${flights.length === 1 ? "" : "s"} found for ${escapeHtml(flightNumber)}</h2></div><span class="result-date">${escapeHtml(formatDateOnly(date))}</span></div><div class="flight-list">${flights.map((flight, index) => flightCard(flight, index)).join("")}</div>`;
+    results.querySelectorAll("[data-weather]").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const output = button.nextElementSibling;
+        button.disabled = true;
+        output.textContent = "Checking airport weather…";
+        try {
+          const { data } = await api(`/api/weather/${encodeURIComponent(button.dataset.weather)}`);
+          output.textContent = data
+            ? `NOAA · ${data.station} · ${formatFlightTime(data.time)} · ${data.temperature ?? "—"} °C · Wind ${data.wind ?? "—"} kt`
+            : "No recent observation is available at this airport.";
+        } catch (error) {
+          output.textContent = error.message;
+        } finally {
+          button.disabled = false;
+        }
+      });
+    });
     results.querySelectorAll("[data-select-flight]").forEach((button) => {
       button.addEventListener("click", () => {
         const index = Number(button.dataset.selectFlight);
@@ -154,6 +166,7 @@ function flightCard(flight, index) {
         <div class="route-display route-display-small"><span>${escapeHtml(origin.code || "—")}</span><i aria-hidden="true"></i><span>${escapeHtml(destination.code || "—")}</span></div>
         <div class="route-cities"><span>${escapeHtml(origin.city || origin.name || "Origin unavailable")}</span><span>${escapeHtml(destination.city || destination.name || "Destination unavailable")}</span></div>
         <div class="flight-times"><span><small>DEPARTURE · ${escapeHtml(origin.timezone || "time zone unavailable")}</small><strong>${escapeHtml(formatFlightTime(flight.departureTime, origin.timezone || "UTC"))}</strong></span><span><small>${escapeHtml(arrivalKindLabel(flight.arrival))} · ${escapeHtml(destination.timezone || "time zone unavailable")}</small><strong>${escapeHtml(formatFlightTime(flight.arrival?.time, destination.timezone || "UTC"))}</strong></span></div>
+        ${destination.station ? `<div class="airport-weather"><button class="text-button" type="button" data-weather="${escapeHtml(destination.station)}">Current weather at ${escapeHtml(destination.code)}</button><p role="status"></p></div>` : ""}
         ${flight.position ? `<p class="position-hint"><span class="live-dot"></span> Latest reported position available · ${escapeHtml(formatClockTime(flight.position.timestamp))}</p>` : `<p class="position-hint muted-copy">No reported position available for this flight.</p>`}
       </div>
       <div class="flight-card-action"><span class="instance-label">Flight instance ${index + 1}</span><button class="button button-outline" type="button" data-select-flight="${index}">Create a room <span aria-hidden="true">→</span></button></div>
@@ -184,17 +197,13 @@ async function renderRooms() {
     }
   }));
   const active = rooms.filter((item) => item.room);
-  if (!active.length) {
-    container.innerHTML = `<div class="notice notice-error" role="alert"><strong>Saved rooms could not be loaded.</strong><p>Check your connection or confirm that this browser still has the owner credentials.</p></div>`;
-    return;
-  }
   container.innerHTML = active.map(({ room }) => roomListCard(room)).join("")
     + rooms.filter((item) => item.error).map(({ owner }) => `<div class="notice notice-warning"><strong>A saved room could not be opened.</strong><p>Its owner credential may have been cleared or the room may have been deleted. <button class="text-button" type="button" data-forget="${escapeHtml(owner.shareId)}">Remove this local reference</button></p></div>`).join("");
   container.querySelectorAll("[data-delete-room]").forEach((button) => {
     button.addEventListener("click", () => deleteRoom(button.dataset.deleteRoom));
   });
   container.querySelectorAll("[data-share-room]").forEach((button) => {
-    button.addEventListener("click", () => shareRoom(button.dataset.shareRoom));
+    button.addEventListener("click", () => shareRoom(button.dataset.shareRoom, button));
   });
   container.querySelectorAll("[data-forget]").forEach((button) => {
     button.addEventListener("click", () => {
@@ -305,8 +314,8 @@ async function renderRoom(shareId) {
   try {
     const result = await api(`/api/rooms/${encodeURIComponent(shareId)}`);
     displayRoom(result.data, shareId);
-    roomRefreshTimer = setInterval(() => {
-      if (!document.hidden) refreshRoom(shareId, false);
+    setInterval(() => {
+      if (!document.hidden && !document.querySelector("#refresh-room")?.disabled) refreshRoom(shareId, false);
     }, Math.max(60, currentConfig.refreshSeconds) * 1000);
   } catch (error) {
     app.innerHTML = `<div class="empty-state"><span class="empty-icon" aria-hidden="true">!</span><h1>This flight room is unavailable</h1><p>${escapeHtml(error.message)}</p><a class="button button-outline" href="/explore">Explore flights</a></div>`;
@@ -322,13 +331,14 @@ function displayRoom({ room, tracking }, shareId) {
   const arrivalDestination = formatFlightTime(arrival?.time, destination.timezone || "UTC");
   const owner = getOwnerReference(shareId);
   app.innerHTML = `
-    <div class="room-detail-top"><a class="back-link" href="/rooms">← My flight rooms</a><div class="room-detail-tools">${owner ? `<a class="button button-outline button-small" href="/rooms/${encodeURIComponent(shareId)}/edit">Edit room</a>` : ""}<button class="button button-quiet button-small" id="refresh-room" type="button"><span aria-hidden="true">↻</span> Refresh</button></div></div>
+    <div class="room-detail-top"><a class="back-link" href="${owner ? "/rooms" : "/explore"}">← ${owner ? "My flight rooms" : "Explore flights"}</a><div class="room-detail-tools">${owner ? `<a class="button button-outline button-small" href="/rooms/${encodeURIComponent(shareId)}/edit">Edit room</a>` : ""}<button class="button button-primary button-small" id="share-room" type="button">Copy share link</button><button class="button button-quiet button-small" id="refresh-room" type="button"><span aria-hidden="true">↻</span> Refresh</button></div></div>
     <section class="room-hero">
       <div><p class="eyebrow">Shared flight room · ${escapeHtml(formatDateOnly(room.flightDate))}</p><h1>${escapeHtml(room.title)}</h1><p class="room-hero-subtitle">${escapeHtml(room.flightNumber)} <span aria-hidden="true">·</span> ${escapeHtml(origin.city || origin.name || origin.code || "Origin unavailable")} to ${escapeHtml(destination.city || destination.name || destination.code || "Destination unavailable")}</p></div>
       <div class="room-statuses"><span class="status-pill ${statusClass(flight.airlineStatus)}">${escapeHtml(flight.airlineStatus)}</span><span class="traveler-pill"><span class="status-dot"></span>${escapeHtml(room.travelerStatus)}</span></div>
     </section>
     ${currentConfig.mode === "demo" ? `<div class="notice notice-demo"><strong>DEMO DATA</strong><span>This is a deterministic example, not a live aircraft report.</span></div>` : ""}
     ${tracking.stale ? `<div class="notice notice-warning" role="status"><strong>Showing saved flight data</strong><span>${escapeHtml(tracking.warning || "The latest refresh failed. Showing the last successful data.")}</span></div>` : ""}
+    <section class="pickup-section"><div><h2>Pickup plan</h2><p>${room.pickupNote ? escapeHtml(room.pickupNote) : "No pickup note has been added yet."}</p></div>${owner ? `<a class="button button-outline" href="/rooms/${encodeURIComponent(shareId)}/edit">Edit pickup plan</a>` : ""}</section>
     <div class="room-metrics">
       <article class="metric-card arrival-metric"><span class="metric-label">${escapeHtml(arrivalKindLabel(arrival))}</span><strong>${escapeHtml(arrivalLocal)}</strong><small>YOUR LOCAL TIME · ${escapeHtml(getViewerTimeZone())}</small>${arrival?.time && destination.timezone ? `<span class="destination-time">Destination time: ${escapeHtml(arrivalDestination)} · ${escapeHtml(destination.timezone)}</span>` : ""}</article>
       <article class="metric-card"><span class="metric-label">Flight status</span><strong>${escapeHtml(flight.airlineStatus || "Unavailable")}</strong><small>AIRLINE FLIGHT STATUS</small></article>
@@ -337,10 +347,10 @@ function displayRoom({ room, tracking }, shareId) {
     <section class="tracking-section"><div class="section-heading section-heading-row"><div><p class="eyebrow">Latest available position</p><h2>Flight tracking</h2></div><p class="refresh-meta">Last refresh: <time datetime="${escapeHtml(tracking.fetchedAt)}">${escapeHtml(formatFlightTime(tracking.fetchedAt))}</time></p></div>
       ${flight.position ? `<div class="position-summary"><span><strong>${escapeHtml(flight.position.latitude.toFixed(3))}, ${escapeHtml(flight.position.longitude.toFixed(3))}</strong><small>Reported ${escapeHtml(formatFlightTime(flight.position.timestamp))}</small></span><span>${flight.position.altitudeHundredsOfFeet == null ? "" : `<strong>${escapeHtml(String(flight.position.altitudeHundredsOfFeet * 100))} ft</strong><small>Reported altitude</small>`}</span><span>${flight.position.groundspeedKnots == null ? "" : `<strong>${escapeHtml(String(flight.position.groundspeedKnots))} kt</strong><small>Reported ground speed</small>`}</span></div><div class="map-frame"><div id="flight-map" aria-label="Map showing the latest reported aircraft position"></div><p class="map-attribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a></p></div>` : `<div class="no-position"><div class="no-position-icon" aria-hidden="true">⌖</div><div><h3>No reported position available</h3><p>${escapeHtml(noPositionMessage(flight.airlineStatus))} Flight details and arrival estimates are shown when available.</p></div></div>`}
     </section>
-    <section class="pickup-section"><div><p class="eyebrow">The pickup plan</p><h2>For the arrival</h2><p>${room.pickupNote ? escapeHtml(room.pickupNote) : "No pickup note has been added yet."}</p></div>${owner ? `<a class="button button-outline" href="/rooms/${encodeURIComponent(shareId)}/edit">Edit pickup plan</a>` : ""}</section>
     <p id="refresh-message" class="refresh-message" aria-live="polite"></p>
     <p class="disclaimer">${currentConfig.mode === "demo" ? "Demo flight details are deterministic fixtures for testing. They are never presented as live tracking." : "Flight data reflects the latest information available from FlightAware AeroAPI; reporting may be delayed or unavailable."} ${tracking.stale ? "The data shown above may be out of date." : ""}</p>
   `;
+  document.querySelector("#share-room").addEventListener("click", (event) => shareRoom(shareId, event.currentTarget));
   document.querySelector("#refresh-room").addEventListener("click", () => refreshRoom(shareId, true));
   if (flight.position) renderMap(flight.position);
 }
@@ -374,10 +384,16 @@ function renderMap(position) {
   }
   try {
     const map = window.L.map(container, { scrollWheelZoom: false }).setView([position.latitude, position.longitude], 6);
-    window.L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    const tiles = window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
       maxZoom: 19,
       attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
     }).addTo(map);
+    tiles.once("tileerror", () => {
+      const note = document.createElement("p");
+      note.className = "map-warning";
+      note.textContent = "Map tiles unavailable. Use the reported coordinates above.";
+      container.after(note);
+    });
     window.L.marker([position.latitude, position.longitude]).addTo(map).bindPopup("Latest reported position");
   } catch {
     container.innerHTML = `<p class="map-fallback">The map is unavailable right now. The latest reported coordinates are listed above.</p>`;
@@ -400,11 +416,12 @@ async function deleteRoom(shareId) {
   }
 }
 
-async function shareRoom(shareId) {
+async function shareRoom(shareId, button) {
   const link = `${window.location.origin}/room/${encodeURIComponent(shareId)}`;
   try {
     await navigator.clipboard.writeText(link);
-    window.alert("Share link copied.");
+    button.textContent = "Link copied";
+    document.querySelector("#action-status").textContent = "View-only link copied.";
   } catch {
     window.prompt("Copy this view-only share link:", link);
   }

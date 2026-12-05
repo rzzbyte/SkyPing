@@ -6,16 +6,14 @@ SkyPing is a small full-stack flight tracker for travelers and the people meetin
 
 Requirements: Node.js 20 or newer and npm.
 
-From the SkyPing folder, in PowerShell:
+From the SkyPing folder, on macOS, Linux or Windows:
 
-```powershell
-npm install
-Copy-Item .env.example .env
-npm run migrate
-npm run dev
+```sh
+npm ci
+npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The example configuration uses clearly labeled demo data, so no API key or separate database install is needed. `npm start` starts the app without watch mode. SQLite tables are migrated automatically at startup; `npm run migrate` can also be run explicitly.
+Open http://localhost:3000. The default flight examples need no API key. The app creates the local SQLite database on startup. For optional configuration, copy .env.example to .env and restart the server. Use one server process per database file.
 
 The local database is saved at `data/skyping.sqlite`. To use another location, set `DATABASE_PATH` in `.env`.
 
@@ -94,4 +92,19 @@ npm test
 - A share link is unlisted rather than password protected. Anyone with the link can view the room.
 - Flight positions and estimates are limited to what FlightAware currently reports for the configured account; missing information remains unavailable.
 - Live AeroAPI credentials and a FlightAware account are required for live data. Demo mode is the no-cost local experience.
-- Maps require a network connection to load Leaflet and OpenStreetMap tiles.
+- OpenStreetMap tiles require a network connection. Leaflet is served locally.
+
+## Classroom walkthrough
+
+Use Node 20+ and one terminal in this folder. Run `npm ci`, then `npm start`.
+Open http://localhost:3000. The default demo works without an environment file.
+
+1. On **Explore flights**, search AAL100 for today's date. Choose **Current weather at LAX** to see a timestamped NOAA airport observation. The weather is current even when the selected flight is a labeled example. This lookup requires internet access and no key. [NOAA Aviation Weather Center API](https://aviationweather.gov/data/api/)
+2. Pick the airborne JFK–LAX example. Create a room called **Friday pickup** and enter **Arrivals, door 4**. Compare the arrival time in your zone with the destination time.
+3. Choose **Copy share link**. Open it in a private browser window on the same laptop to show the guest view. A localhost link works on that laptop only. For a second phone, open the app using the laptop’s reachable LAN address first and copy the link from that origin.
+4. In the original browser, edit the status to **Ready for pickup**. Refresh the guest view. In **My flight rooms**, delete the room and refresh the guest link again.
+5. To demonstrate a fallback, create the canceled example. Its details explain the missing position. The room and pickup plan also work when map tiles or weather cannot load.
+
+Run `npm test` for the API, permissions, time-zone and flight-data checks. The five pages are Home, Explore, My flight rooms, Flight room and Add/Edit room. The backend stores rooms and cached tracking reports in SQLite. Map code is included by npm; only the map tiles need a network connection.
+
+The presentation/SkyPing-Slides.pptx file includes the classroom walkthrough and presenter notes.
