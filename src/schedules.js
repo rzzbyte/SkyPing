@@ -58,7 +58,9 @@ export function createScheduleLookup(fetchImpl) {
       const kind = s.estimatedActualArrivalTitle?.toLowerCase();
       return [{
         flightNumber: ident, flightDate: date, providerFlightId: `schedule:${date}:${ident}:${f.flightId}`,
-        departureTime: s.scheduledDepartureUTC, arrival: s.estimatedActualArrivalUTC && ["actual", "estimated"].includes(kind)
+        departureTime: s.scheduledDepartureUTC,
+        actualDepartureTime: s.estimatedActualDepartureTitle === "Actual" ? s.estimatedActualDepartureUTC : null,
+        arrival: s.estimatedActualArrivalUTC && ["actual", "estimated"].includes(kind)
           ? { time: s.estimatedActualArrivalUTC, kind } : { time: s.scheduledArrivalUTC, kind: "scheduled" },
         origin: airport(f.departureAirport), destination: airport(f.arrivalAirport),
         airlineStatus: f.status?.status || "Status unavailable", aircraftType: f.additionalFlightInfo?.equipment?.name || null,

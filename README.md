@@ -115,3 +115,5 @@ Open http://localhost:3000.
 Run `npm test` for the API, permissions, time-zone and flight-data checks. The five pages are Home, Explore, My flight rooms, Flight room and Add/Edit room. The backend stores rooms and cached tracking reports in SQLite. Map code is included by npm; only the map tiles need a network connection.
 
 The presentation/SkyPing-Slides.pptx file includes the classroom walkthrough and presenter notes.
+
+Explore and shared rooms embed a map for each flight. Airport markers and the dashed line show the planned route. The aircraft marker uses the last reported coordinates. Progress uses straight-line distances when a position and both endpoints are known, or a labeled time estimate for an active flight. Only a reported arrival shows 100%. The airport coordinate index is derived from the public-domain [OurAirports data](https://ourairports.com/data/).

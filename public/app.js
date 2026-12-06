@@ -1,9 +1,11 @@
+import { renderFlightMap, clearFlightMaps } from "./flight-map.js";
 import { formatClockTime, formatFlightTime, getViewerTimeZone } from "./time.js";
 
 const OWNER_STORAGE_KEY = "skyping.owner-rooms.v1";
 const TRAVELER_STATUSES = ["Traveling", "Waiting for pickup", "Ready for pickup"];
 const app = document.querySelector("#app");
 let currentConfig;
+let latestSearch = 0;
 
 const path = window.location.pathname.replace(/\/+$/, "") || "/";
 const route = path === "/" ? { name: "home" }
@@ -135,15 +137,18 @@ async function searchFlights(event) {
   const status = document.querySelector("#search-status");
   if (!form.reportValidity()) return;
 
+  const search = ++latestSearch;
   const formData = new FormData(form);
   const flightNumber = String(formData.get("flightNumber")).trim().toUpperCase();
   const date = String(formData.get("date"));
   history.replaceState(null, "", "/explore?" + new URLSearchParams({ flightNumber, date }));
+  clearFlightMaps();
   results.innerHTML = `<p class="inline-loading"><span class="spinner" aria-hidden="true"></span>Finding available flights…</p>`;
   status.textContent = "Searching for flights.";
   form.querySelector("button").disabled = true;
   try {
     const result = await api(`/api/flights?flightNumber=${encodeURIComponent(flightNumber)}&date=${encodeURIComponent(date)}`);
+    if (search !== latestSearch) return;
     const flights = result.data.flights.map((flight) => ({ ...flight, flightDate: date }));
     status.textContent = `${flights.length} flight${flights.length === 1 ? "" : "s"} found.`;
     if (!flights.length) {
@@ -151,6 +156,7 @@ async function searchFlights(event) {
       return;
     }
     results.innerHTML = `<div class="results-heading"><div><p class="eyebrow">Available instances</p><h2>${flights.length} flight${flights.length === 1 ? "" : "s"} found for ${escapeHtml(flightNumber)}</h2></div><span class="result-date">${escapeHtml(formatDateOnly(date))}</span></div><div class="flight-list">${flights.map((flight, index) => flightCard(flight, index)).join("")}</div>`;
+    results.querySelectorAll(".flight-tracker").forEach((panel, i) => renderFlightMap(panel, flights[i]));
     results.querySelectorAll("[data-weather]").forEach((button) => {
       button.addEventListener("click", async () => {
         const output = button.nextElementSibling;
@@ -177,10 +183,11 @@ async function searchFlights(event) {
       });
     });
   } catch (error) {
+    if (search !== latestSearch) return;
     results.innerHTML = `<div class="notice notice-error" role="alert"><strong>Search could not be completed.</strong><p>${escapeHtml(error.message)}</p><p>Please try again. SkyPing does not replace a failed live search with demo data.</p></div>`;
     status.textContent = "Flight search failed.";
   } finally {
-    form.querySelector("button").disabled = false;
+    if (search === latestSearch) form.querySelector("button").disabled = false;
   }
 }
 
@@ -216,6 +223,7 @@ function flightCard(flight, index) {
         ${flight.position ? `<p class="position-hint"><span class="live-dot"></span> Latest reported position available · ${escapeHtml(formatClockTime(flight.position.timestamp))}</p>` : `<p class="position-hint muted-copy">No reported position available for this flight.</p>`}
       </div>
       <div class="flight-card-action"><span class="instance-label">Flight instance ${index + 1}</span><button class="button button-outline" type="button" data-select-flight="${index}">Create a room <span aria-hidden="true">→</span></button></div>
+      <section class="flight-tracker" aria-label="Route and flight progress"></section>
     </article>
   `;
 }
@@ -369,6 +377,7 @@ async function renderRoom(shareId) {
 }
 
 function displayRoom({ room, tracking }, shareId) {
+  clearFlightMaps();
   const flight = tracking.data || room.flight;
   const origin = flight.origin || room.flight.origin || {};
   const destination = flight.destination || room.flight.destination || {};
@@ -394,14 +403,15 @@ function displayRoom({ room, tracking }, shareId) {
       <article class="metric-card"><span class="metric-label">Traveler status</span><strong>${escapeHtml(room.travelerStatus)}</strong><small>PICKUP COORDINATION</small></article>
     </div>
     <section class="tracking-section"><div class="section-heading section-heading-row"><div><p class="eyebrow">Latest available position</p><h2>Flight tracking</h2></div><p class="refresh-meta">Last refresh: <time datetime="${escapeHtml(tracking.fetchedAt)}">${escapeHtml(formatFlightTime(tracking.fetchedAt))}</time></p></div>
-      ${flight.position ? `<div class="position-summary"><span><strong>${escapeHtml(flight.position.latitude.toFixed(3))}, ${escapeHtml(flight.position.longitude.toFixed(3))}</strong><small>Reported ${escapeHtml(formatFlightTime(flight.position.timestamp))}</small></span><span>${flight.position.altitudeHundredsOfFeet == null ? "" : `<strong>${escapeHtml(Math.round(flight.position.altitudeHundredsOfFeet * 100).toLocaleString())} ft</strong><small>Reported altitude</small>`}</span><span>${flight.position.groundspeedKnots == null ? "" : `<strong>${escapeHtml(String(flight.position.groundspeedKnots))} kt</strong><small>Reported ground speed</small>`}</span></div><div class="map-frame"><div id="flight-map" aria-label="Map showing the latest reported aircraft position"></div><p class="map-attribution">Map data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a></p></div>` : `<div class="no-position"><div class="no-position-icon" aria-hidden="true">⌖</div><div><h3>No reported position available</h3><p>${escapeHtml(noPositionMessage(flight.airlineStatus))} Flight details and arrival estimates are shown when available.</p></div></div>`}
+      ${flight.position ? `<div class="position-summary"><span><strong>${escapeHtml(flight.position.latitude.toFixed(3))}, ${escapeHtml(flight.position.longitude.toFixed(3))}</strong><small>Reported ${escapeHtml(formatFlightTime(flight.position.timestamp))}</small></span><span>${flight.position.altitudeHundredsOfFeet == null ? "" : `<strong>${escapeHtml(Math.round(flight.position.altitudeHundredsOfFeet * 100).toLocaleString())} ft</strong><small>Reported altitude</small>`}</span><span>${flight.position.groundspeedKnots == null ? "" : `<strong>${escapeHtml(String(flight.position.groundspeedKnots))} kt</strong><small>Reported ground speed</small>`}</span></div>` : ""}
+      <div class="flight-tracker" aria-label="Route and flight progress"></div>
     </section>
     <p id="refresh-message" class="refresh-message" aria-live="polite"></p>
     <p class="disclaimer">${flight.demoFixture ? "Classroom example flight." : receiver || flight.scheduleUrl ? adsbCredit() : "Flight data from FlightAware AeroAPI."} ${tracking.stale ? "The data shown above may be out of date." : ""}</p>
   `;
   document.querySelector("#share-room").addEventListener("click", (event) => shareRoom(shareId, event.currentTarget));
   document.querySelector("#refresh-room").addEventListener("click", () => refreshRoom(shareId, true));
-  if (flight.position) renderMap(flight.position);
+  renderFlightMap(app.querySelector(".flight-tracker"), flight, tracking.stale ? Date.parse(tracking.fetchedAt) : Date.now());
 }
 
 async function refreshRoom(shareId, showMessage) {
@@ -421,31 +431,6 @@ async function refreshRoom(shareId, showMessage) {
   } finally {
     const newButton = document.querySelector("#refresh-room");
     if (newButton) newButton.disabled = false;
-  }
-}
-
-function renderMap(position) {
-  const container = document.querySelector("#flight-map");
-  if (!container) return;
-  if (!window.L) {
-    container.innerHTML = `<p class="map-fallback">The map could not load. The latest reported coordinates are listed above.</p>`;
-    return;
-  }
-  try {
-    const map = window.L.map(container, { scrollWheelZoom: false }).setView([position.latitude, position.longitude], 6);
-    const tiles = window.L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
-    }).addTo(map);
-    tiles.once("tileerror", () => {
-      const note = document.createElement("p");
-      note.className = "map-warning";
-      note.textContent = "Map tiles unavailable. Use the reported coordinates above.";
-      container.after(note);
-    });
-    window.L.marker([position.latitude, position.longitude]).addTo(map).bindPopup("Latest reported position");
-  } catch {
-    container.innerHTML = `<p class="map-fallback">The map is unavailable right now. The latest reported coordinates are listed above.</p>`;
   }
 }
 
@@ -559,12 +544,6 @@ function arrivalKindLabel(arrival) {
   if (arrival.kind === "actual") return "Actual arrival";
   if (arrival.kind === "estimated") return "Estimated arrival";
   return "Scheduled arrival";
-}
-
-function noPositionMessage(status) {
-  if (status === "Canceled") return "This flight has been canceled, so an aircraft position is not expected.";
-  if (status === "Landed") return "The selected provider has not reported a recent position for this flight.";
-  return "The selected provider has not reported a location for this flight.";
 }
 
 function formatDateOnly(value) {
