@@ -1,3 +1,4 @@
+import { adsbProvider } from "./adsb.js";
 const API_ORIGIN = "https://aeroapi.flightaware.com/aeroapi";
 const FLIGHT_NUMBER_PATTERN = /^[A-Z0-9]{2,3}\s?\d{1,4}[A-Z]?$/;
 const FLIGHT_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
@@ -31,6 +32,7 @@ export function validateLiveSearchDate(flightDate, today = new Date().toISOStrin
 }
 
 export function createFlightProvider({ mode, apiKey, cacheSeconds = 60, fetchImpl = fetch }) {
+  if (mode === "adsb") return adsbProvider(fetchImpl, FlightProviderError);
   if (mode === "demo") {
     return {
       mode,
@@ -44,7 +46,7 @@ export function createFlightProvider({ mode, apiKey, cacheSeconds = 60, fetchImp
     };
   }
 
-  if (mode !== "live") throw new Error("Flight provider mode must be demo or live.");
+  if (mode !== "live") throw new Error("Flight provider mode must be adsb, live, or demo.");
   if (!apiKey) {
     throw new FlightProviderError("Live flight data is selected, but the server has no AeroAPI key configured.", 503);
   }
@@ -121,8 +123,8 @@ export function normalizeFlight(flight) {
   else if (flight.scheduled_out || flight.scheduled_off) status = "Scheduled";
 
   const position = flight.last_position || (Array.isArray(flight.positions) ? flight.positions.at(-1) : null);
-  const latitude = Number(position?.latitude);
-  const longitude = Number(position?.longitude);
+  const latitude = finiteOrNull(position?.latitude);
+  const longitude = finiteOrNull(position?.longitude);
   const validPosition = position
     && Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
     && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180;
@@ -159,6 +161,7 @@ export function normalizeFlight(flight) {
 
 function normalizeAirport(airport) {
   return {
+    station: airport?.code_icao || null,
     code: airport?.code_iata || airport?.code || airport?.code_icao || null,
     name: airport?.name || null,
     city: airport?.city || null,
@@ -168,7 +171,7 @@ function normalizeAirport(airport) {
 
 function finiteOrNull(value) {
   const number = Number(value);
-  return value == null || !Number.isFinite(number) ? null : number;
+  return value == null || String(value).trim() === "" || !Number.isFinite(number) ? null : number;
 }
 
 function demoFlights(flightNumber, flightDate) {
@@ -181,7 +184,7 @@ function demoFlights(flightNumber, flightDate) {
       kind: arrivalKind
     };
     return {
-      flightNumber: ident,
+      flightNumber: ident, flightDate,
       providerFlightId: `demo-${ident}-${flightDate}-${key}`,
       departureTime: makeTime(departureHour + offset),
       estimatedDepartureTime: status === "Scheduled" ? makeTime(departureHour + offset, 20) : null,
@@ -205,8 +208,8 @@ function demoFlights(flightNumber, flightDate) {
   };
 
   const routes = [
-    { origin: { code: "JFK", name: "John F. Kennedy International", city: "New York", timezone: "America/New_York" }, destination: { code: "LAX", name: "Los Angeles International", city: "Los Angeles", timezone: "America/Los_Angeles" } },
-    { origin: { code: "JFK", name: "John F. Kennedy International", city: "New York", timezone: "America/New_York" }, destination: { code: "SFO", name: "San Francisco International", city: "San Francisco", timezone: "America/Los_Angeles" } }
+    { origin: { code: "JFK", station: "KJFK", name: "John F. Kennedy International", city: "New York", timezone: "America/New_York" }, destination: { code: "LAX", station: "KLAX", name: "Los Angeles International", city: "Los Angeles", timezone: "America/Los_Angeles" } },
+    { origin: { code: "JFK", station: "KJFK", name: "John F. Kennedy International", city: "New York", timezone: "America/New_York" }, destination: { code: "SFO", station: "KSFO", name: "San Francisco International", city: "San Francisco", timezone: "America/Los_Angeles" } }
   ];
 
   return [

@@ -34,7 +34,11 @@ export async function openDatabase(databasePath) {
     }
   }
 
-  const persist = () => fs.writeFileSync(databasePath, Buffer.from(db.export()));
+  const persist = () => {
+    const temporary = databasePath + ".tmp";
+    fs.writeFileSync(temporary, Buffer.from(db.export()));
+    fs.renameSync(temporary, databasePath);
+  };
   persist();
 
   return {

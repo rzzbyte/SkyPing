@@ -6,22 +6,24 @@ SkyPing is a small full-stack flight tracker for travelers and the people meetin
 
 Requirements: Node.js 20 or newer and npm.
 
-From the SkyPing folder, in PowerShell:
+From the SkyPing folder, on macOS, Linux or Windows:
 
-```powershell
-npm install
-Copy-Item .env.example .env
-npm run migrate
-npm run dev
+```sh
+npm ci
+npm start
 ```
 
-Open [http://localhost:3000](http://localhost:3000). The example configuration uses clearly labeled demo data, so no API key or separate database install is needed. `npm start` starts the app without watch mode. SQLite tables are migrated automatically at startup; `npm run migrate` can also be run explicitly.
+Open http://localhost:3000. Live aircraft tracking works immediately with an internet connection and no API key. The app creates the local SQLite database on startup. For optional configuration, copy .env.example to .env and restart the server. Use one server process per database file.
 
 The local database is saved at `data/skyping.sqlite`. To use another location, set `DATABASE_PATH` in `.env`.
 
-## Demo and live data
+## Flight data
 
-`FLIGHT_DATA_MODE=demo` is the default in `.env.example`. The deterministic fixtures demonstrate scheduled, airborne, landed, canceled, and no-position flights. Demo indicators are visible in the interface; these fixtures are examples and are never described as live locations.
+The default is `FLIGHT_DATA_MODE=adsb`. Enter an airline flight number and the local departure date to find a scheduled flight before boarding. SkyPing reads the public FlightStats tracker page for that date, including route, times, status and any published terminal or gate. A shared room pins the specific flight record. FlightStats page availability and markup can change. [FlightStats tracker](https://www.flightstats.com/v2/flight-tracker/search)
+
+Explore also lists callsigns observed within 35 nautical miles of JFK. Aircraft positions come from ADS-B.lol. For a scheduled flight, the map uses a recent observation matching the active leg’s callsign and aircraft registration. A scheduled room works without coordinates. When only a receiver observation is available, SkyPing shows its timestamp and telemetry. JFK area weather is an independent NOAA station observation. [ADS-B.lol API](https://api.adsb.lol/docs) · [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/) · [NOAA weather API](https://aviationweather.gov/data/api/)
+
+Set `FLIGHT_DATA_MODE=demo` to explore scheduled, airborne, landed, canceled, and missing-position examples offline. The interface labels each fixture. Map tiles and weather still require internet access.
 
 For FlightAware data, set these values in the server-side `.env` file:
 
@@ -58,6 +60,8 @@ JSON endpoints return `{ "data": ... }` on success and `{ "error": { "code": ...
 | --- | --- | --- | --- |
 | `GET` | `/api/config` | Public | Current data mode and refresh interval |
 | `GET` | `/api/flights?flightNumber=AAL100&date=YYYY-MM-DD` | Rate limited | Search flight instances |
+| `GET` | `/api/flights/nearby` | Rate limited | Recent airline callsigns near JFK in ADS-B mode |
+| `GET` | `/api/weather/:station` | Rate limited | Latest NOAA airport observation |
 | `POST` | `/api/rooms` | Rate limited | Verify a selected flight and create a room; returns its owner credential once |
 | `GET` | `/api/rooms/:shareId` | Public, rate limited | Read room and latest available tracking data |
 | `POST` | `/api/rooms/:shareId/refresh` | Public, rate limited | Refresh tracking data, subject to the server cache |
@@ -72,7 +76,9 @@ Flight search is limited to 20 requests per minute per client, and other public 
 ```text
 server.js                 Express startup
 src/app.js                HTTP routes, validation, and access checks
-src/flight-service.js     Demo and FlightAware adapters, normalization
+src/adsb.js               Schedule and receiver lookup
+src/schedules.js          Dated FlightStats departures and airport information
+src/flight-service.js     Provider selection, demo and optional FlightAware adapters
 src/database.js           SQLite initialization and migration runner
 migrations/               Versioned SQL schema
 public/                   Static HTML, CSS, and vanilla JavaScript
@@ -92,6 +98,20 @@ npm test
 
 - There are no user accounts or cross-browser owner recovery.
 - A share link is unlisted rather than password protected. Anyone with the link can view the room.
-- Flight positions and estimates are limited to what FlightAware currently reports for the configured account; missing information remains unavailable.
-- Live AeroAPI credentials and a FlightAware account are required for live data. Demo mode is the no-cost local experience.
-- Maps require a network connection to load Leaflet and OpenStreetMap tiles.
+- Live receiver coverage varies. A flight outside coverage may have no recent position. FlightAware schedule and arrival fields depend on the configured account and the provider’s response.
+- OpenStreetMap tiles require a network connection. Leaflet is served locally.
+
+## Classroom walkthrough
+
+Use Node 20+ and one terminal in this folder. Run `npm ci`, then `npm start`.
+Open http://localhost:3000.
+
+1. Choose **Explore flights**, select a callsign seen near JFK, and check the timestamped **JFK area weather**.
+2. Create a room called **Saturday airport pickup** and enter **Arrivals, door 4**. Open the tracking map. Compare the coordinates and ground speed after the cache interval. The receiver feed reports the aircraft’s last observed location.
+3. Choose **Copy share link**. Open it in a private browser window on the same laptop to show the guest view. A localhost link works on that laptop only. For a second phone, open the app using the laptop’s reachable LAN address first and copy the link from that origin.
+4. In the original browser, edit the status to **Ready for pickup**. Refresh the guest view. In **My flight rooms**, delete the room and refresh the guest link again.
+5. For an optional classroom fallback, restart in demo mode and create the canceled example. Its details explain the missing position. The room and pickup plan also work when map tiles or weather cannot load.
+
+Run `npm test` for the API, permissions, time-zone and flight-data checks. The five pages are Home, Explore, My flight rooms, Flight room and Add/Edit room. The backend stores rooms and cached tracking reports in SQLite. Map code is included by npm; only the map tiles need a network connection.
+
+The presentation/SkyPing-Slides.pptx file includes the classroom walkthrough and presenter notes.
