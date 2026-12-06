@@ -23,7 +23,7 @@ The default is `FLIGHT_DATA_MODE=adsb`. Enter an airline flight number and the l
 
 Explore also lists callsigns observed within 35 nautical miles of JFK. Aircraft positions come from ADS-B.lol. For a scheduled flight, the map uses a recent observation matching the active leg’s callsign and aircraft registration. A scheduled room works without coordinates. When only a receiver observation is available, SkyPing shows its timestamp and telemetry. JFK area weather is an independent NOAA station observation. [ADS-B.lol API](https://api.adsb.lol/docs) · [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/) · [NOAA weather API](https://aviationweather.gov/data/api/)
 
-Set `FLIGHT_DATA_MODE=demo` to explore scheduled, airborne, landed, canceled, and missing-position examples offline. The interface labels each fixture. Map tiles and weather still require internet access.
+Set `FLIGHT_DATA_MODE=demo` to explore scheduled, airborne, landed, canceled, and missing-position examples offline. The interface labels each fixture. Live weather requires internet access.
 
 For FlightAware data, set these values in the server-side `.env` file:
 
@@ -44,7 +44,7 @@ The live adapter uses FlightAware's documented [`GET /flights/{ident}` endpoint]
 - **Flight room** works at a direct share URL and after a browser refresh. Viewers can see the available flight/status data, an optional map, local and destination arrival times, pickup note, and traveler status.
 - **Add/edit room** keeps the selected provider flight identity separate from editable title, note, and traveler status.
 
-Leaflet displays reported coordinates on OpenStreetMap tiles when both are available. The map includes attribution. If coordinates or map assets are unavailable, the page still shows the flight information and explains the missing map or position.
+Leaflet draws the route and reported coordinates over bundled [Natural Earth geography](https://www.naturalearthdata.com/about/terms-of-use/). The public-domain map includes coastlines, lakes, country borders, and regional boundaries from the 1:50m dataset. If coordinates or map assets are unavailable, the page still shows the flight information and explains the missing map or position.
 
 ## Ownership and sharing
 
@@ -99,7 +99,7 @@ npm test
 - There are no user accounts or cross-browser owner recovery.
 - A share link is unlisted rather than password protected. Anyone with the link can view the room.
 - Live receiver coverage varies. A flight outside coverage may have no recent position. FlightAware schedule and arrival fields depend on the configured account and the provider’s response.
-- OpenStreetMap tiles require a network connection. Leaflet is served locally.
+- SkyPing serves Leaflet and the geographic background locally.
 
 ## Classroom walkthrough
 
@@ -110,9 +110,9 @@ Open http://localhost:3000.
 2. Create a room called **Saturday airport pickup** and enter **Arrivals, door 4**. Open the tracking map. Compare the coordinates and ground speed after the cache interval. The receiver feed reports the aircraft’s last observed location.
 3. Choose **Copy share link**. Open it in a private browser window on the same laptop to show the guest view. A localhost link works on that laptop only. For a second phone, open the app using the laptop’s reachable LAN address first and copy the link from that origin.
 4. In the original browser, edit the status to **Ready for pickup**. Refresh the guest view. In **My flight rooms**, delete the room and refresh the guest link again.
-5. For an optional classroom fallback, restart in demo mode and create the canceled example. Its details explain the missing position. The room and pickup plan also work when map tiles or weather cannot load.
+5. For an optional classroom fallback, restart in demo mode and create the canceled example. Its details explain the missing position. The room and pickup plan also work when live weather is unavailable.
 
-Run `npm test` for the API, permissions, time-zone and flight-data checks. The five pages are Home, Explore, My flight rooms, Flight room and Add/Edit room. The backend stores rooms and cached tracking reports in SQLite. Map code is included by npm; only the map tiles need a network connection.
+Run `npm test` for the API, permissions, time-zone and flight-data checks. The five pages are Home, Explore, My flight rooms, Flight room and Add/Edit room. The backend stores rooms and cached tracking reports in SQLite. The map works offline in demo mode.
 
 The presentation/SkyPing-Slides.pptx file includes the classroom walkthrough and presenter notes.
 

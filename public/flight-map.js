@@ -1,6 +1,7 @@
 import { flightProgress } from "./flight-progress.js";
 
 let coordinates;
+let geography;
 const maps = new Set();
 
 export function clearFlightMaps() {
@@ -11,6 +12,50 @@ export function clearFlightMaps() {
 function nearestLongitude(point, reference) {
   if (!point || !reference) return point;
   return [point[0], point[1] + 360 * Math.round((reference[1] - point[1]) / 360)];
+}
+
+async function drawGeography(map, caption) {
+  const L = window.L;
+  try {
+    geography ??= fetch("/geography.json").then(response => {
+      if (!response.ok) throw new Error("Missing map geography");
+      return response.json();
+    }).catch(error => { geography = null; throw error; });
+    const data = await geography;
+    if (!maps.has(map)) return;
+    const styles = {
+      land: { color: "#86a395", fillColor: "#eaf0df", weight: 1, fillOpacity: 1 },
+      region: { color: "#afbaaa", weight: 1 },
+      border: { color: "#879889", weight: 1.2 },
+      lake: { color: "#9dbec8", fillColor: "#d6eaf0", weight: 0.6, fillOpacity: 1 }
+    };
+    map.createPane("geography").style.zIndex = 250;
+    const copies = new Map();
+    function drawVisibleWorlds() {
+      const bounds = map.getBounds();
+      const first = Math.floor((bounds.getWest() + 180) / 360);
+      const last = Math.floor((bounds.getEast() + 180) / 360);
+      for (const [world, layer] of copies) {
+        if (world < first || world > last) {
+          layer.remove();
+          copies.delete(world);
+        }
+      }
+      for (let world = first; world <= last; world++) {
+        if (copies.has(world)) continue;
+        const layer = L.geoJSON(data, {
+          pane: "geography", interactive: false,
+          style: feature => styles[feature.properties.kind],
+          coordsToLatLng: ([lon, lat]) => L.latLng(lat, lon + world * 360)
+        }).addTo(map);
+        copies.set(world, layer);
+      }
+    }
+    drawVisibleWorlds();
+    map.on("moveend", drawVisibleWorlds);
+  } catch {
+    if (maps.has(map)) caption.textContent += " The geographic background could not load.";
+  }
 }
 
 export async function renderFlightMap(panel, flight, asOf) {
@@ -58,11 +103,9 @@ export async function renderFlightMap(panel, flight, asOf) {
   const routeNote = origin && destination ? "The dashed line connects the two airports. " : "";
   caption.textContent = routeNote + (aircraft ? "The plane marks the last reported position." : "No aircraft position reported.");
   const L = window.L;
-  const map = L.map(container, { scrollWheelZoom: false });
+  const map = L.map(container, { scrollWheelZoom: false, minZoom: 2, maxZoom: 9 });
   maps.add(map);
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19,
-    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
-  }).once("tileerror", () => { caption.textContent += " Some map tiles are unavailable."; }).addTo(map);
+  map.attributionControl.addAttribution('<a href="https://www.naturalearthdata.com/">Natural Earth</a>');
   if (origin && destination) {
     L.polyline([origin, destination], { color: "#086d6d", weight: 2, dashArray: "5 6", interactive: false }).addTo(map);
   }
@@ -83,4 +126,5 @@ export async function renderFlightMap(panel, flight, asOf) {
     L.marker(aircraft, { icon, title: "Last reported aircraft position" }).addTo(map).bindPopup("Last reported aircraft position");
   }
   map.fitBounds(points, { padding: [32, 30], maxZoom: points.length === 1 ? 7 : 9 });
+  await drawGeography(map, caption);
 }
