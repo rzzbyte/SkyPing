@@ -70,7 +70,12 @@ export async function renderFlightMap(panel, flight, asOf) {
   const origin = airports[flight.origin?.code];
   const destination = nearestLongitude(airports[flight.destination?.code], origin);
   const aircraft = flight.position && nearestLongitude([flight.position.latitude, flight.position.longitude], origin || destination);
-  const progress = flightProgress(flight, origin, destination, asOf);
+  const progress = flightProgress(flight, origin, destination, flight.scheduleAsOf ? Date.parse(flight.scheduleAsOf) : asOf);
+  if (flight.scheduleAsOf) {
+    const notice = document.createElement("small");
+    notice.textContent = "Showing the saved schedule from " + new Date(flight.scheduleAsOf).toLocaleTimeString() + ".";
+    panel.append(notice);
+  }
   const strong = document.createElement("strong");
   strong.textContent = progress.percent == null ? progress.label : progress.percent + "%";
   const header = document.createElement("div");

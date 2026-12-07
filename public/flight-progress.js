@@ -10,8 +10,8 @@ export function flightProgress(flight, origin, destination, now = Date.now()) {
   const status = (flight.airlineStatus || "").toLowerCase();
   if (/cancel|divert|return/.test(status)) return { percent: null, label: flight.airlineStatus };
   if (/landed|arrived|completed/.test(status)) return { percent: 100, label: "Arrived" };
-  if (/scheduled|boarding|pre.flight/.test(status)) return { percent: 0, label: "Awaiting departure" };
-  const active = /airborne|departed|en.route|in.flight|^active$/.test(status);
+  if (!flight.actualDepartureTime && /scheduled|boarding|pre.flight/.test(status)) return { percent: 0, label: "Awaiting departure" };
+  const active = Boolean(flight.actualDepartureTime) || /airborne|departed|en.route|in.flight|^active$/.test(status);
   if (active && flight.position && origin && destination) {
     const point = [flight.position.latitude, flight.position.longitude];
     const traveled = milesBetween(origin, point);
@@ -26,5 +26,6 @@ export function flightProgress(flight, origin, destination, now = Date.now()) {
   if (active && now >= start && end > start) {
     return { percent: Math.min(99, Math.round(100 * (now - start) / (end - start))), label: "Estimated from flight times" };
   }
-  return { percent: null, label: "Progress unavailable" };
+  if (!origin || !destination) return { percent: null, label: "Waiting for route details" };
+  return { percent: null, label: "Waiting for flight timing" };
 }

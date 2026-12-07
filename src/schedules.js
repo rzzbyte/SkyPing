@@ -10,9 +10,7 @@ function airport(raw) {
 export function createScheduleLookup(fetchImpl) {
   const cache = new Map();
 
-  async function page(url) {
-    const cached = cache.get(url);
-    if (cached?.expires > Date.now()) return cached.tracker;
+  async function fetchPage(url) {
     const response = await fetchImpl(url, { headers: { Accept: "text/html" }, signal: AbortSignal.timeout(6500) });
     if (!response.ok) throw Error("Schedule source unavailable");
     const html = await response.text();
@@ -22,8 +20,21 @@ export function createScheduleLookup(fetchImpl) {
     // Keep only the fields the room consumes, never the upstream track history.
     const flight = tracker.flight;
     if (flight?.positional) flight.positional = { flexTrack: { tailNumber: flight.positional.flexTrack?.tailNumber } };
+    return tracker;
+  }
+
+  async function page(url) {
+    const cached = cache.get(url);
+    if (cached && Date.now() - cached.fetched < 60000) return cached.tracker;
+    let tracker;
+    try {
+      tracker = await fetchPage(url);
+    } catch (error) {
+      if (!cached?.tracker.flight || Date.now() - cached.fetched > 15 * 60000) throw error;
+      return { ...cached.tracker, flight: { ...cached.tracker.flight, scheduleAsOf: new Date(cached.fetched).toISOString() } };
+    }
     if (cache.size >= 96) cache.delete(cache.keys().next().value);
-    cache.set(url, { expires: Date.now() + 60000, tracker });
+    cache.set(url, { fetched: Date.now(), tracker });
     return tracker;
   }
 
@@ -44,7 +55,11 @@ export function createScheduleLookup(fetchImpl) {
         if (!/^\d+$/.test(id) || id === String(tracker.flight?.flightId)) continue;
         const leg = new URL(url);
         leg.searchParams.set("flightId", id);
-        records.push((await page(leg.href)).flight);
+        try {
+          records.push((await page(leg.href)).flight);
+        } catch (error) {
+          if (!records.some(record => record?.schedule?.scheduledDeparture?.startsWith(date + "T"))) throw error;
+        }
       }
     }
     return records.flatMap(f => {
@@ -59,6 +74,7 @@ export function createScheduleLookup(fetchImpl) {
       return [{
         flightNumber: ident, flightDate: date, providerFlightId: `schedule:${date}:${ident}:${f.flightId}`,
         departureTime: s.scheduledDepartureUTC,
+        ...(f.scheduleAsOf && { scheduleAsOf: f.scheduleAsOf }),
         actualDepartureTime: s.estimatedActualDepartureTitle === "Actual" ? s.estimatedActualDepartureUTC : null,
         arrival: s.estimatedActualArrivalUTC && ["actual", "estimated"].includes(kind)
           ? { time: s.estimatedActualArrivalUTC, kind } : { time: s.scheduledArrivalUTC, kind: "scheduled" },

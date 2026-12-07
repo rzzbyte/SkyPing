@@ -8,6 +8,7 @@ const number = value => typeof value === "number" && Number.isFinite(value) ? va
 export function adsbProvider(fetchImpl, ProviderError) {
   const lookup = createScheduleLookup(fetchImpl);
   let nearbyCache;
+  const lastPositions = new Map();
   async function observations(path) {
     let report;
     try {
@@ -20,7 +21,7 @@ export function adsbProvider(fetchImpl, ProviderError) {
       if (error instanceof ProviderError) throw error;
       throw new ProviderError("The ADS-B receiver feed is unavailable. Try again shortly.");
     }
-    return report.ac.flatMap(row => {
+    const flights = report.ac.flatMap(row => {
       const ident = (row.flight || "").trim().toUpperCase();
       if (!/^[A-Z]{3}\d{1,4}[A-Z]?$/.test(ident) || !/^[0-9a-f]{6}$/.test(row.hex)) return [];
       if (number(row.lat) === null || Math.abs(row.lat) > 90 || number(row.lon) === null || Math.abs(row.lon) > 180) return [];
@@ -39,9 +40,27 @@ export function adsbProvider(fetchImpl, ProviderError) {
           heading: number(row.track) }
       }];
     });
+    const cutoff = Date.now() - 180000;
+    for (const [id, previous] of lastPositions) {
+      if (Date.parse(previous.position.timestamp) < cutoff) lastPositions.delete(id);
+    }
+    for (const flight of flights) {
+      const previous = lastPositions.get(flight.providerFlightId);
+      if (!previous || flight.position.timestamp > previous.position.timestamp) {
+        lastPositions.set(flight.providerFlightId, flight);
+      }
+    }
+    return flights;
   }
   async function fixes(ident) {
-    return (await observations("/callsign/" + encodeURIComponent(ident))).filter(f => f.flightNumber === ident);
+    try {
+      return (await observations("/callsign/" + encodeURIComponent(ident))).filter(f => f.flightNumber === ident);
+    } catch (error) {
+      const cutoff = Date.now() - 180000;
+      const recent = [...lastPositions.values()].filter(f => f.flightNumber === ident && Date.parse(f.position.timestamp) >= cutoff);
+      if (recent.length) return recent;
+      throw error;
+    }
   }
   async function searchFlights(value, date, selectedId) {
     const compact = value.replace(/\s/g, "").toUpperCase();

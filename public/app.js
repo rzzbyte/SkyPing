@@ -122,7 +122,9 @@ async function renderExplore() {
         });
         nearby.append(button);
       }
-    } catch (error) { nearby.textContent = error.message; }
+    } catch {
+      nearby.textContent = "Nearby suggestions are offline. You can still search for a scheduled flight by number and date.";
+    }
   }
   if (currentConfig.mode === "demo") {
     document.querySelector("#flight-number").value = "AAL100";
