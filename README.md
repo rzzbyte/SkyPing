@@ -1,5 +1,7 @@
 # SkyPing
 
+**Project authors:** Pratham Patel and Riwaz Shreshta
+
 SkyPing is a small full-stack flight tracker for travelers and the people meeting them. Search for a flight, create a room, add a pickup note, and share a view-only link. No account is required.
 
 ## Run locally
