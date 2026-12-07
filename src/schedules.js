@@ -7,17 +7,38 @@ function airport(raw) {
     gate: raw.gate || null, terminal: raw.terminal || null };
 }
 
+async function readTracker(fetchImpl, url) {
+  const response = await fetchImpl(url, { headers: { Accept: "text/html" }, signal: AbortSignal.timeout(6500) });
+  if (!response.ok) throw Error("Schedule source unavailable");
+  const html = await response.text();
+  const state = html.match(/<script>\s*__NEXT_DATA__\s*=\s*([\s\S]*?);\s*__NEXT_LOADED_PAGES__/);
+  const tracker = state && JSON.parse(state[1]).props.initialState.flightTracker;
+  if (!tracker) throw Error("Unreadable flight schedule");
+  return tracker;
+}
+
+export async function jfkDepartures(fetchImpl) {
+  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  const [year, month, day] = date.split("-");
+  const url = base + "/departures/JFK?" + new URLSearchParams({ year, month, date: day });
+  const tracker = await readTracker(fetchImpl, url);
+  if (tracker.route?.header?.departureAirport?.iata !== "JFK") return [];
+  const rows = (tracker.route.flights || []).filter(row => {
+    if (row.operatedBy || !row.url || !/^[A-Z0-9]{2}$/.test(row.carrier?.fs) || !/^\d{1,4}$/.test(row.carrier.flightNumber)) return false;
+    const params = new URL(row.url, base).searchParams;
+    return params.get("year") === year && Number(params.get("month")) === Number(month) && Number(params.get("date")) === Number(day);
+  });
+  rows.sort((a, b) => Math.abs(Date.parse(a.sortTime) - Date.now()) - Math.abs(Date.parse(b.sortTime) - Date.now()));
+  return [...new Set(rows.map(row => row.carrier.fs + row.carrier.flightNumber))].slice(0, 6);
+}
+
 export function createScheduleLookup(fetchImpl) {
   const cache = new Map();
   const pending = new Map();
 
   async function fetchPage(url) {
-    const response = await fetchImpl(url, { headers: { Accept: "text/html" }, signal: AbortSignal.timeout(6500) });
-    if (!response.ok) throw Error("Schedule source unavailable");
-    const html = await response.text();
-    const state = html.match(/<script>\s*__NEXT_DATA__\s*=\s*([\s\S]*?);\s*__NEXT_LOADED_PAGES__/);
-    const tracker = state && JSON.parse(state[1]).props.initialState.flightTracker;
-    if (!tracker || !Object.hasOwn(tracker, "flight")) throw Error("Unreadable flight schedule");
+    const tracker = await readTracker(fetchImpl, url);
+    if (!Object.hasOwn(tracker, "flight")) throw Error("Unreadable flight schedule");
     // Keep only the fields the room consumes, never the upstream track history.
     const flight = tracker.flight;
     if (flight?.positional) flight.positional = { flexTrack: { tailNumber: flight.positional.flexTrack?.tailNumber } };

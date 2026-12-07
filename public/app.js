@@ -86,7 +86,7 @@ async function renderExplore() {
   const receiver = currentConfig.mode === "adsb";
   const date = localDateToday();
   app.innerHTML = `
-    <section class="page-heading"><div><p class="eyebrow">Find your flight</p><h1>Explore flights</h1><p>${receiver ? "Find your scheduled flight, even before boarding, or choose an aircraft recently seen near JFK." : "Search by flight number and date, then choose a departure."}</p></div></section>
+    <section class="page-heading"><div><p class="eyebrow">Find your flight</p><h1>Explore flights</h1><p>${receiver ? "Find your scheduled flight, even before boarding, or choose a JFK flight below." : "Search by flight number and date, then choose a departure."}</p></div></section>
     ${modeNote()}
     <form class="search-panel" id="search-form">
       <label class="field"><span>Flight number</span><input id="flight-number" name="flightNumber" type="text" inputmode="text" autocomplete="off" placeholder="e.g. AAL100" maxlength="9" required aria-describedby="search-hint"></label>
@@ -94,7 +94,7 @@ async function renderExplore() {
       <button class="button button-primary" type="submit"><span>Search flights</span><span aria-hidden="true">→</span></button>
       <p class="field-hint" id="search-hint">${receiver ? "Use the flight number on the ticket (e.g. UA215) and the departure date at the origin airport. Airline callsigns such as UAL215 also work." : "Multiple departures with the same number are listed separately."}</p>
     </form>
-    ${receiver ? '<div id="nearby" class="nearby" aria-live="polite">Checking receiver coverage near JFK…</div>' : ""}
+    ${receiver ? '<div id="nearby" class="nearby" aria-live="polite">Finding JFK flights…</div>' : ""}
     <div id="search-status" class="screen-reader-only" role="status" aria-live="polite"></div>
     <section id="flight-results" class="results-section" aria-label="Flight search results"></section>
   `;
@@ -108,8 +108,10 @@ async function renderExplore() {
   if (receiver) {
     const nearby = document.querySelector("#nearby");
     try {
-      const { data } = await api("/api/flights/nearby");
-      nearby.textContent = data.length ? "Seen near JFK" : "No recent airline positions near JFK. You can still search by callsign.";
+      const { data, source, date: flightDate, asOf, stale } = await api("/api/flights/nearby");
+      const label = source === "departures" ? "JFK scheduled departures" : "Seen near JFK";
+      nearby.textContent = data.length ? label + (stale ? " · last checked " + formatClockTime(asOf) : "") : "";
+      if (!data.length) nearby.hidden = true;
       for (const callsign of data) {
         const button = document.createElement("button");
         button.type = "button";
@@ -117,13 +119,14 @@ async function renderExplore() {
         button.textContent = callsign;
         button.addEventListener("click", () => {
           document.querySelector("#flight-number").value = callsign;
-          document.querySelector("#flight-date").value = localDateToday();
+          document.querySelector("#flight-date").value = flightDate || localDateToday();
           document.querySelector("#search-form").requestSubmit();
         });
         nearby.append(button);
       }
     } catch {
-      nearby.textContent = "Nearby suggestions are offline. You can still search for a scheduled flight by number and date.";
+      nearby.replaceChildren();
+      nearby.hidden = true;
     }
   }
   if (currentConfig.mode === "demo") {
@@ -190,9 +193,9 @@ function bindWeatherButtons(container) {
       button.disabled = true;
       output.textContent = "Checking airport weather…";
       try {
-        const { data } = await api(`/api/weather/${encodeURIComponent(button.dataset.weather)}`);
+        const { data, stale } = await api(`/api/weather/${encodeURIComponent(button.dataset.weather)}`);
         output.textContent = data
-          ? `NOAA · ${data.station} · ${formatFlightTime(data.time, button.dataset.timezone || "UTC")} · ${data.temperature ?? "—"} °C · Wind ${data.wind ?? "—"} kt`
+          ? `${stale ? "Last available NOAA report" : "NOAA"} · ${data.station} · ${formatFlightTime(data.time, button.dataset.timezone || "UTC")} · ${data.temperature ?? "—"} °C · Wind ${data.wind ?? "—"} kt`
           : "No recent observation is available at this airport.";
       } catch (error) {
         output.textContent = error.message;

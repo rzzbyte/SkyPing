@@ -23,7 +23,7 @@ The local database is saved at `data/skyping.sqlite`. To use another location, s
 
 The default is `FLIGHT_DATA_MODE=adsb`. Enter an airline flight number and the local departure date to find a scheduled flight before boarding. SkyPing reads the public FlightStats tracker page for that date, including route, times, status and any published terminal or gate. A shared room pins the specific flight record. FlightStats page availability and markup can change. [FlightStats tracker](https://www.flightstats.com/v2/flight-tracker/search)
 
-Explore also lists callsigns observed within 35 nautical miles of JFK. Aircraft positions come from ADS-B.lol. For a scheduled flight, the map uses a recent observation matching the active leg’s callsign and aircraft registration. A scheduled room works without coordinates. When only a receiver observation is available, SkyPing shows its timestamp and telemetry. Destination weather comes from NOAA. For schedules with a three-letter arrival airport code, SkyPing looks up the ICAO station using the OurAirports directory. [ADS-B.lol API](https://api.adsb.lol/docs) · [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/) · [NOAA weather API](https://aviationweather.gov/data/api/)
+Explore suggests JFK flights from the receiver feed or the FlightStats departure board, labeling the source. It can reuse the last successful list for up to 30 minutes during an outage. Aircraft positions come from ADS-B.lol. For a scheduled flight, the map uses a recent observation matching the active leg’s callsign and aircraft registration. A scheduled room works without coordinates. When only a receiver observation is available, SkyPing shows its timestamp and telemetry. Destination weather comes from NOAA. SkyPing retries transient failures once and can show a labeled last report from the same station when its observation is under three hours old. For schedules with a three-letter arrival airport code, SkyPing looks up the ICAO station using the OurAirports directory. [ADS-B.lol API](https://api.adsb.lol/docs) · [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/) · [NOAA weather API](https://aviationweather.gov/data/api/)
 
 Set `FLIGHT_DATA_MODE=demo` to explore scheduled, airborne, landed, canceled, and missing-position examples offline. The interface labels each fixture. Live weather requires internet access.
 
@@ -62,7 +62,7 @@ JSON endpoints return `{ "data": ... }` on success and `{ "error": { "code": ...
 | --- | --- | --- | --- |
 | `GET` | `/api/config` | Public | Current data mode and refresh interval |
 | `GET` | `/api/flights?flightNumber=AAL100&date=YYYY-MM-DD` | Rate limited | Search flight instances |
-| `GET` | `/api/flights/nearby` | Rate limited | Recent airline callsigns near JFK in ADS-B mode |
+| `GET` | `/api/flights/nearby` | Rate limited | JFK receiver sightings or dated departures, labeled by source |
 | `GET` | `/api/weather/:station` | Rate limited | Latest NOAA airport observation |
 | `POST` | `/api/rooms` | Rate limited | Verify a selected flight and create a room; returns its owner credential once |
 | `GET` | `/api/rooms/:shareId` | Public, rate limited | Read room and latest available tracking data |

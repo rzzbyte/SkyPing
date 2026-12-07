@@ -1,4 +1,5 @@
 import express from "express";
+import { createWeatherLookup } from "./weather.js";
 import { readFileSync } from "node:fs";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
@@ -15,6 +16,7 @@ const NOTE_LIMIT = 280;
 
 export function createApp({ database, provider, mode, cacheSeconds = 60 }) {
   const app = express();
+  const lookupWeather = createWeatherLookup();
   const publicLimiter = rateLimit({
     windowMs: 60_000,
     limit: 90,
@@ -60,18 +62,9 @@ export function createApp({ database, provider, mode, cacheSeconds = 60 }) {
     const station = code.length === 3 ? weatherStations[code] : code;
     if (!station) return response.json({ data: null });
     try {
-      const upstream = await fetch(`https://aviationweather.gov/api/data/metar?ids=${station}&format=json`, {
-        headers: { "User-Agent": "SkyPing-CIS355/1.0", Accept: "application/json" },
-        signal: AbortSignal.timeout(6000)
-      });
-      if (!upstream.ok) throw new Error("Weather service unavailable");
-      const rows = upstream.status === 204 ? [] : await upstream.json();
-      const observation = rows.find(row => row.icaoId === station);
-      response.set("Cache-Control", "public, max-age=300");
-      return response.json({ data: observation ? {
-        station, time: new Date(observation.obsTime * 1000).toISOString(),
-        temperature: observation.temp, wind: observation.wspd
-      } : null });
+      const report = await lookupWeather(station);
+      response.set("Cache-Control", report.stale || !report.data ? "no-store" : "public, max-age=60");
+      return response.json(report);
     } catch {
       return response.status(503).json({ error: { message: "Airport weather is unavailable. Try again later." } });
     }
@@ -80,7 +73,7 @@ export function createApp({ database, provider, mode, cacheSeconds = 60 }) {
   app.get("/api/flights/nearby", publicLimiter, async (request, response, next) => {
     try {
       if (!provider.nearby) return response.status(404).json({ error: { message: "Nearby tracking requires ADS-B mode." } });
-      response.json({ data: await provider.nearby() });
+      response.json(await provider.nearby());
     } catch (error) { next(error); }
   });
 

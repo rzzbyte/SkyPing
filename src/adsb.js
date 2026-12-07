@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { createScheduleLookup } from "./schedules.js";
+import { createScheduleLookup, jfkDepartures } from "./schedules.js";
 // Public aircraft observations. A callsign can be reused, so rooms also pin the aircraft and UTC day.
 const base = "https://api.adsb.lol/v2";
 const operators = JSON.parse(readFileSync(new URL("./airline-codes.json", import.meta.url), "utf8"));
@@ -10,6 +10,7 @@ const number = value => typeof value === "number" && Number.isFinite(value) ? va
 export function adsbProvider(fetchImpl, ProviderError) {
   const lookup = createScheduleLookup(fetchImpl);
   let nearbyCache;
+  let suggestionsRequest;
   const lastPositions = new Map();
   async function observations(path) {
     let report;
@@ -107,16 +108,38 @@ export function adsbProvider(fetchImpl, ProviderError) {
     if (radar.status === "rejected") throw new ProviderError("No scheduled match was found and the aircraft position feed is unavailable.");
     return [];
   }
+  async function nearbyCallsigns() {
+    const rows = await observations("/lat/40.64/lon/-73.78/dist/35");
+    const eligible = rows.filter(f => airlineByCallsign.has(f.flightNumber.slice(0, 3)) && f.flightDate === utcDay())
+      .sort((a, b) => (b.position.groundspeedKnots ?? 0) - (a.position.groundspeedKnots ?? 0));
+    return [...new Set(eligible.map(f => f.flightNumber))].slice(0, 6);
+  }
+  async function loadSuggestions() {
+    const now = Date.now();
+    const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(now);
+    async function board(source, lookup, ttl, flightDate) {
+      const data = await lookup(fetchImpl);
+      if (!data.length) throw new Error("No suggestions");
+      return { data, source, date: flightDate, asOf: new Date(now).toISOString(), expires: now + ttl };
+    }
+    try {
+      const result = await Promise.any([
+        board("receiver", nearbyCallsigns, 30000, utcDay()),
+        board("departures", jfkDepartures, 120000, date)
+      ]);
+      nearbyCache = result;
+      return result;
+    } catch {
+      if (nearbyCache && now - Date.parse(nearbyCache.asOf) < 30 * 60000) return { ...nearbyCache, stale: true };
+      return { data: [], source: "departures", date };
+    }
+  }
   return {
     mode: "adsb", searchFlights,
     async nearby() {
-      if (nearbyCache?.expires > Date.now()) return nearbyCache.flights;
-      const rows = await observations("/lat/40.64/lon/-73.78/dist/35");
-      const eligible = rows.filter(f => airlineByCallsign.has(f.flightNumber.slice(0, 3)) && f.flightDate === utcDay())
-        .sort((a, b) => (b.position.groundspeedKnots ?? 0) - (a.position.groundspeedKnots ?? 0));
-      const flights = [...new Set(eligible.map(f => f.flightNumber))].slice(0, 6);
-      nearbyCache = { expires: Date.now() + 30000, flights };
-      return flights;
+      if (nearbyCache?.expires > Date.now()) return nearbyCache;
+      if (!suggestionsRequest) suggestionsRequest = loadSuggestions().finally(() => { suggestionsRequest = null; });
+      return suggestionsRequest;
     },
     async getFlight(id, snapshot) {
       const scheduled = /^schedule:(\d{4}-\d{2}-\d{2}):([A-Z0-9]{2}\d{1,4}):(\d+)$/.exec(id);
