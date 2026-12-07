@@ -1,6 +1,6 @@
 import { adsbProvider } from "./adsb.js";
 const API_ORIGIN = "https://aeroapi.flightaware.com/aeroapi";
-const FLIGHT_NUMBER_PATTERN = /^[A-Z0-9]{2,3}\s?\d{1,4}[A-Z]?$/;
+const FLIGHT_NUMBER_PATTERN = /^(?:[A-Z]{3}|[A-Z0-9]{2})[\s-]?\d{1,4}[A-Z]?$/;
 const FLIGHT_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const TRAVELER_STATUSES = ["Traveling", "Waiting for pickup", "Ready for pickup"];
 

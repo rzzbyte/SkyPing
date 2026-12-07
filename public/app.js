@@ -92,7 +92,7 @@ async function renderExplore() {
       <label class="field"><span>Flight number</span><input id="flight-number" name="flightNumber" type="text" inputmode="text" autocomplete="off" placeholder="e.g. AAL100" maxlength="9" required aria-describedby="search-hint"></label>
       <label class="field"><span>Departure date</span><input id="flight-date" name="date" type="date" value="${escapeHtml(date)}" required></label>
       <button class="button button-primary" type="submit"><span>Search flights</span><span aria-hidden="true">→</span></button>
-      <p class="field-hint" id="search-hint">${receiver ? "Enter a radio callsign such as UAL215, or an airline number such as UA215." : "Multiple departures with the same number are listed separately."}</p>
+      <p class="field-hint" id="search-hint">${receiver ? "Use the flight number on the ticket (e.g. UA215) and the departure date at the origin airport. Airline callsigns such as UAL215 also work." : "Multiple departures with the same number are listed separately."}</p>
     </form>
     ${receiver ? '<div id="nearby" class="nearby" aria-live="polite">Checking receiver coverage near JFK…</div>' : ""}
     <div id="search-status" class="screen-reader-only" role="status" aria-live="polite"></div>

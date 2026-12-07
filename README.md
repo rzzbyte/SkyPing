@@ -73,6 +73,8 @@ JSON endpoints return `{ "data": ... }` on success and `{ "error": { "code": ...
 
 Flight search is limited to 20 requests per minute per client, and other public API endpoints to 90 requests per minute. Tracking responses are cached for 60 seconds by default; `FLIGHT_CACHE_SECONDS` accepts values from 30 to 300. Only the exact room ID and owner credential held by the browser are used to fetch that browser's rooms.
 
+The bundled airline-code directory uses IATA and ICAO pairs from [OpenFlights](https://openflights.org/data.php) under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/), with selected codes checked against [adsbdb](https://www.adsbdb.com/).
+
 ## Project layout
 
 ```text

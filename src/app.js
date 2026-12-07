@@ -52,7 +52,7 @@ export function createApp({ database, provider, mode, cacheSeconds = 60 }) {
     response.json({ data: { mode, refreshSeconds: cacheSeconds } });
   });
 
-  app.get("/api/weather/:station", searchLimiter, async (request, response) => {
+  app.get("/api/weather/:station", publicLimiter, async (request, response) => {
     const code = request.params.station;
     if (!/^(?:[A-Z]{3}|[A-Z][A-Z0-9]{3})$/.test(code)) {
       return response.status(400).json({ error: { message: "Choose a valid airport station." } });
@@ -77,7 +77,7 @@ export function createApp({ database, provider, mode, cacheSeconds = 60 }) {
     }
   });
 
-  app.get("/api/flights/nearby", searchLimiter, async (request, response, next) => {
+  app.get("/api/flights/nearby", publicLimiter, async (request, response, next) => {
     try {
       if (!provider.nearby) return response.status(404).json({ error: { message: "Nearby tracking requires ADS-B mode." } });
       response.json({ data: await provider.nearby() });

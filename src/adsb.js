@@ -1,7 +1,9 @@
+import { readFileSync } from "node:fs";
 import { createScheduleLookup } from "./schedules.js";
 // Public aircraft observations. A callsign can be reused, so rooms also pin the aircraft and UTC day.
 const base = "https://api.adsb.lol/v2";
-const operators = { AA: "AAL", UA: "UAL", DL: "DAL", B6: "JBU", WN: "SWA", AS: "ASA", F9: "FFT", AC: "ACA", BA: "BAW", LH: "DLH", AF: "AFR" };
+const operators = JSON.parse(readFileSync(new URL("./airline-codes.json", import.meta.url), "utf8"));
+const airlineByCallsign = new Map(Object.entries(operators).map(([airline, callsign]) => [callsign, airline]));
 const utcDay = () => new Date().toISOString().slice(0, 10);
 const number = value => typeof value === "number" && Number.isFinite(value) ? value : null;
 
@@ -52,7 +54,14 @@ export function adsbProvider(fetchImpl, ProviderError) {
     }
     return flights;
   }
-  async function fixes(ident) {
+  const pendingFixes = new Map();
+  function fixes(ident) {
+    if (!pendingFixes.has(ident)) {
+      pendingFixes.set(ident, fetchFixes(ident).finally(() => pendingFixes.delete(ident)));
+    }
+    return pendingFixes.get(ident);
+  }
+  async function fetchFixes(ident) {
     try {
       return (await observations("/callsign/" + encodeURIComponent(ident))).filter(f => f.flightNumber === ident);
     } catch (error) {
@@ -63,25 +72,36 @@ export function adsbProvider(fetchImpl, ProviderError) {
     }
   }
   async function searchFlights(value, date, selectedId) {
-    const compact = value.replace(/\s/g, "").toUpperCase();
-    const airlineNumber = compact.replace(/^[A-Z]{3}/, prefix =>
-      Object.keys(operators).find(key => operators[key] === prefix) || prefix);
-    const callsign = compact.replace(/^([A-Z0-9]{2})(?=\d)/, prefix => operators[prefix] || prefix);
+    const compact = value.toUpperCase().replace(/[\s-]/g, "");
+    const parts = /^([A-Z]{3}|[A-Z0-9]{2})(\d{1,4})([A-Z]?)$/.exec(compact);
+    if (!parts) return [];
+    const [, prefix, digits, suffix] = parts;
+    const airline = airlineByCallsign.get(prefix) || prefix;
+    const airlineNumber = airline + Number(digits) + suffix;
+    const callsign = (operators[airline] || prefix) + (prefix.length === 3 ? digits : Number(digits)) + suffix;
     const today = utcDay();
     const nearToday = Math.abs(Date.parse(date) - Date.parse(today)) <= 86400000;
     const hasCallsign = /^[A-Z]{3}\d/.test(callsign);
-    const [schedule, radar] = await Promise.allSettled([
-      lookup(airlineNumber, date, selectedId), nearToday && hasCallsign ? fixes(callsign) : []
-    ]);
-    const observed = radar.status === "fulfilled" ? radar.value : [];
+    // Start both requests, but only require radar when no dated schedule exists.
+    const [scheduleRequest, radarRequest] = [
+      Promise.allSettled([lookup(airlineNumber, date, selectedId)]).then(([result]) => result),
+      Promise.allSettled([nearToday && hasCallsign ? fixes(callsign) : []]).then(([result]) => result)
+    ];
+    const schedule = await scheduleRequest;
     if (schedule.status === "fulfilled" && schedule.value.length) {
+      const isActive = f => ["Departed", "En Route", "Airborne", "Active"].includes(f.airlineStatus);
+      if (nearToday && hasCallsign && schedule.value.some(f => isActive(f) && f.registration)) {
+        await Promise.race([radarRequest, new Promise(resolve => setTimeout(resolve, 250))]);
+      }
+      const fresh = [...lastPositions.values()].filter(f => f.flightNumber === callsign &&
+        Date.now() - Date.parse(f.position.timestamp) <= 180000);
       return schedule.value.map(f => {
-        // Multiple legs can reuse both the callsign and the same physical aircraft.
-        const active = ["Departed", "En Route", "Airborne", "Active"].includes(f.airlineStatus);
-        const fix = active && f.registration && observed.find(o => o.registration === f.registration);
+        const fix = isActive(f) && f.registration && fresh.find(o => o.registration === f.registration);
         return { ...f, position: fix?.position || null };
       });
     }
+    const radar = await radarRequest;
+    const observed = radar.status === "fulfilled" ? radar.value : [];
     if (!selectedId && date === today && observed.length) return observed.filter(f => f.flightDate === date);
     if (schedule.status === "rejected") throw new ProviderError("The flight schedule could not be reached. Please try again.");
     if (radar.status === "rejected") throw new ProviderError("No scheduled match was found and the aircraft position feed is unavailable.");
@@ -92,7 +112,7 @@ export function adsbProvider(fetchImpl, ProviderError) {
     async nearby() {
       if (nearbyCache?.expires > Date.now()) return nearbyCache.flights;
       const rows = await observations("/lat/40.64/lon/-73.78/dist/35");
-      const eligible = rows.filter(f => Object.values(operators).includes(f.flightNumber.slice(0, 3)) && f.flightDate === utcDay())
+      const eligible = rows.filter(f => airlineByCallsign.has(f.flightNumber.slice(0, 3)) && f.flightDate === utcDay())
         .sort((a, b) => (b.position.groundspeedKnots ?? 0) - (a.position.groundspeedKnots ?? 0));
       const flights = [...new Set(eligible.map(f => f.flightNumber))].slice(0, 6);
       nearbyCache = { expires: Date.now() + 30000, flights };
