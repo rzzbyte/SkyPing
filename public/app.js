@@ -157,23 +157,7 @@ async function searchFlights(event) {
     }
     results.innerHTML = `<div class="results-heading"><div><p class="eyebrow">Available instances</p><h2>${flights.length} flight${flights.length === 1 ? "" : "s"} found for ${escapeHtml(flightNumber)}</h2></div><span class="result-date">${escapeHtml(formatDateOnly(date))}</span></div><div class="flight-list">${flights.map((flight, index) => flightCard(flight, index)).join("")}</div>`;
     results.querySelectorAll(".flight-tracker").forEach((panel, i) => renderFlightMap(panel, flights[i]));
-    results.querySelectorAll("[data-weather]").forEach((button) => {
-      button.addEventListener("click", async () => {
-        const output = button.nextElementSibling;
-        button.disabled = true;
-        output.textContent = "Checking airport weather…";
-        try {
-          const { data } = await api(`/api/weather/${encodeURIComponent(button.dataset.weather)}`);
-          output.textContent = data
-            ? `NOAA · ${data.station} · ${formatFlightTime(data.time)} · ${data.temperature ?? "—"} °C · Wind ${data.wind ?? "—"} kt`
-            : "No recent observation is available at this airport.";
-        } catch (error) {
-          output.textContent = error.message;
-        } finally {
-          button.disabled = false;
-        }
-      });
-    });
+    bindWeatherButtons(results);
     results.querySelectorAll("[data-select-flight]").forEach((button) => {
       button.addEventListener("click", () => {
         const index = Number(button.dataset.selectFlight);
@@ -191,10 +175,42 @@ async function searchFlights(event) {
   }
 }
 
+function destinationWeather(airport) {
+  if (!airport?.code) return "";
+  const label = airport.city ? airport.city + " (" + airport.code + ")" : airport.code;
+  return `<div class="airport-weather"><button class="text-button" type="button" data-weather="${escapeHtml(airport.station || airport.code)}" data-timezone="${escapeHtml(airport.timezone || "UTC")}">Weather at ${escapeHtml(label)}</button><p role="status"></p></div>`;
+}
+
+function bindWeatherButtons(container) {
+  container.querySelectorAll("[data-weather]").forEach((button) => {
+    button.addEventListener("click", async () => {
+      const output = button.nextElementSibling;
+      button.disabled = true;
+      output.textContent = "Checking airport weather…";
+      try {
+        const { data } = await api(`/api/weather/${encodeURIComponent(button.dataset.weather)}`);
+        output.textContent = data
+          ? `NOAA · ${data.station} · ${formatFlightTime(data.time, button.dataset.timezone || "UTC")} · ${data.temperature ?? "—"} °C · Wind ${data.wind ?? "—"} kt`
+          : "No recent observation is available at this airport.";
+      } catch (error) {
+        output.textContent = error.message;
+      } finally {
+        button.disabled = false;
+      }
+    });
+  });
+}
+
+function coordinatesText(position) {
+  const { latitude, longitude } = position;
+  return Math.abs(latitude).toFixed(3) + "° " + (latitude < 0 ? "S" : "N") + ", " +
+    Math.abs(longitude).toFixed(3) + "° " + (longitude < 0 ? "W" : "E");
+}
+
 function positionText(flight) {
   const pos = flight.position;
   if (!pos) return "Position unavailable";
-  const parts = [pos.latitude.toFixed(3) + ", " + pos.longitude.toFixed(3)];
+  const parts = ["Aircraft position: " + coordinatesText(pos)];
   if (pos.altitudeHundredsOfFeet != null) parts.push(Math.round(pos.altitudeHundredsOfFeet * 100).toLocaleString() + " ft");
   if (pos.groundspeedKnots != null) parts.push(pos.groundspeedKnots + " kt");
   return parts.join(" · ");
@@ -219,7 +235,7 @@ function flightCard(flight, index) {
         <div class="route-cities"><span>${escapeHtml(origin.city || origin.name || "Origin unavailable")}</span><span>${escapeHtml(destination.city || destination.name || "Destination unavailable")}</span></div>
         <div class="flight-times"><span><small>DEPARTURE · ${escapeHtml(origin.timezone || "time zone unavailable")}</small><strong>${escapeHtml(formatFlightTime(flight.departureTime, origin.timezone || "UTC"))}</strong></span><span><small>${escapeHtml(arrivalKindLabel(flight.arrival))} · ${escapeHtml(destination.timezone || "time zone unavailable")}</small><strong>${escapeHtml(formatFlightTime(flight.arrival?.time, destination.timezone || "UTC"))}</strong></span></div>`}
         ${boardingDetails(flight)}
-        ${destination.station ? `<div class="airport-weather"><button class="text-button" type="button" data-weather="${escapeHtml(destination.station)}">Current weather at ${escapeHtml(destination.code)}</button><p role="status"></p></div>` : currentConfig.mode === "adsb" ? `<div class="airport-weather"><button class="text-button" type="button" data-weather="KJFK">Check JFK area weather</button><p role="status"></p></div>` : ""}
+        ${destinationWeather(destination)}
         ${flight.position ? `<p class="position-hint"><span class="live-dot"></span> Latest reported position available · ${escapeHtml(formatClockTime(flight.position.timestamp))}</p>` : `<p class="position-hint muted-copy">No reported position available for this flight.</p>`}
       </div>
       <div class="flight-card-action"><span class="instance-label">Flight instance ${index + 1}</span><button class="button button-outline" type="button" data-select-flight="${index}">Create a room <span aria-hidden="true">→</span></button></div>
@@ -397,13 +413,14 @@ function displayRoom({ room, tracking }, shareId) {
     ${tracking.stale ? `<div class="notice notice-warning" role="status"><strong>Showing saved flight data</strong><span>${escapeHtml(tracking.warning || "The latest refresh failed. Showing the last successful data.")}</span></div>` : ""}
     <section class="pickup-section"><div><h2>Pickup plan</h2><p>${room.pickupNote ? escapeHtml(room.pickupNote) : "No pickup note has been added yet."}</p></div>${owner ? `<a class="button button-outline" href="/rooms/${encodeURIComponent(shareId)}/edit">Edit pickup plan</a>` : ""}</section>
     ${boardingDetails(flight, true)}
+    ${destinationWeather(destination)}
     <div class="room-metrics">
       <article class="metric-card arrival-metric"><span class="metric-label">${escapeHtml(arrivalKindLabel(arrival))}</span><strong>${escapeHtml(arrivalLocal)}</strong><small>${receiver ? "ROUTE AND ETA UNAVAILABLE FROM THIS FEED" : "YOUR LOCAL TIME · " + escapeHtml(getViewerTimeZone())}</small>${arrival?.time && destination.timezone ? `<span class="destination-time">Destination time: ${escapeHtml(arrivalDestination)} · ${escapeHtml(destination.timezone)}</span>` : ""}</article>
       <article class="metric-card"><span class="metric-label">Flight status</span><strong>${escapeHtml(flight.airlineStatus || "Unavailable")}</strong><small>${receiver ? "RECEIVER OBSERVATION" : "AIRLINE FLIGHT STATUS"}</small></article>
       <article class="metric-card"><span class="metric-label">Traveler status</span><strong>${escapeHtml(room.travelerStatus)}</strong><small>PICKUP COORDINATION</small></article>
     </div>
     <section class="tracking-section"><div class="section-heading section-heading-row"><div><p class="eyebrow">Latest available position</p><h2>Flight tracking</h2></div><p class="refresh-meta">Last refresh: <time datetime="${escapeHtml(tracking.fetchedAt)}">${escapeHtml(formatFlightTime(tracking.fetchedAt))}</time></p></div>
-      ${flight.position ? `<div class="position-summary"><span><strong>${escapeHtml(flight.position.latitude.toFixed(3))}, ${escapeHtml(flight.position.longitude.toFixed(3))}</strong><small>Reported ${escapeHtml(formatFlightTime(flight.position.timestamp))}</small></span><span>${flight.position.altitudeHundredsOfFeet == null ? "" : `<strong>${escapeHtml(Math.round(flight.position.altitudeHundredsOfFeet * 100).toLocaleString())} ft</strong><small>Reported altitude</small>`}</span><span>${flight.position.groundspeedKnots == null ? "" : `<strong>${escapeHtml(String(flight.position.groundspeedKnots))} kt</strong><small>Reported ground speed</small>`}</span></div>` : ""}
+      ${flight.position ? `<div class="position-summary"><span><strong>${escapeHtml(coordinatesText(flight.position))}</strong><small>Aircraft coordinates · observed ${escapeHtml(formatFlightTime(flight.position.timestamp))}</small></span><span>${flight.position.altitudeHundredsOfFeet == null ? "" : `<strong>${escapeHtml(Math.round(flight.position.altitudeHundredsOfFeet * 100).toLocaleString())} ft</strong><small>Reported altitude</small>`}</span><span>${flight.position.groundspeedKnots == null ? "" : `<strong>${escapeHtml(String(flight.position.groundspeedKnots))} kt</strong><small>Reported ground speed</small>`}</span></div>` : ""}
       <div class="flight-tracker" aria-label="Route and flight progress"></div>
     </section>
     <p id="refresh-message" class="refresh-message" aria-live="polite"></p>
@@ -415,6 +432,7 @@ function displayRoom({ room, tracking }, shareId) {
   }
   document.querySelector("#share-room").addEventListener("click", (event) => shareRoom(shareId, event.currentTarget));
   document.querySelector("#refresh-room").addEventListener("click", () => refreshRoom(shareId, true));
+  bindWeatherButtons(app);
   renderFlightMap(app.querySelector(".flight-tracker"), flight, tracking.stale ? Date.parse(tracking.fetchedAt) : Date.now());
 }
 

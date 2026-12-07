@@ -1,9 +1,12 @@
 import express from "express";
+import { readFileSync } from "node:fs";
 import helmet from "helmet";
 import { rateLimit } from "express-rate-limit";
 import { randomBytes, randomUUID } from "node:crypto";
 import { getBearerCredential, createOwnerCredential, hashOwnerCredential, verifyOwnerCredential } from "./owner-auth.js";
 import { FlightProviderError, TRAVELER_STATUSES, validateFlightSearch, validateLiveSearchDate } from "./flight-service.js";
+
+const weatherStations = JSON.parse(readFileSync(new URL("./weather-stations.json", import.meta.url), "utf8"));
 
 const SHARE_ID_PATTERN = /^[A-Za-z0-9_-]{32,64}$/;
 const PROVIDER_ID_PATTERN = /^[A-Za-z0-9._:-]{5,256}$/;
@@ -50,10 +53,12 @@ export function createApp({ database, provider, mode, cacheSeconds = 60 }) {
   });
 
   app.get("/api/weather/:station", searchLimiter, async (request, response) => {
-    const station = request.params.station;
-    if (!/^[A-Z][A-Z0-9]{3}$/.test(station)) {
+    const code = request.params.station;
+    if (!/^(?:[A-Z]{3}|[A-Z][A-Z0-9]{3})$/.test(code)) {
       return response.status(400).json({ error: { message: "Choose a valid airport station." } });
     }
+    const station = code.length === 3 ? weatherStations[code] : code;
+    if (!station) return response.json({ data: null });
     try {
       const upstream = await fetch(`https://aviationweather.gov/api/data/metar?ids=${station}&format=json`, {
         headers: { "User-Agent": "SkyPing-CIS355/1.0", Accept: "application/json" },

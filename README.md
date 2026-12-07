@@ -23,7 +23,7 @@ The local database is saved at `data/skyping.sqlite`. To use another location, s
 
 The default is `FLIGHT_DATA_MODE=adsb`. Enter an airline flight number and the local departure date to find a scheduled flight before boarding. SkyPing reads the public FlightStats tracker page for that date, including route, times, status and any published terminal or gate. A shared room pins the specific flight record. FlightStats page availability and markup can change. [FlightStats tracker](https://www.flightstats.com/v2/flight-tracker/search)
 
-Explore also lists callsigns observed within 35 nautical miles of JFK. Aircraft positions come from ADS-B.lol. For a scheduled flight, the map uses a recent observation matching the active leg’s callsign and aircraft registration. A scheduled room works without coordinates. When only a receiver observation is available, SkyPing shows its timestamp and telemetry. JFK area weather is an independent NOAA station observation. [ADS-B.lol API](https://api.adsb.lol/docs) · [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/) · [NOAA weather API](https://aviationweather.gov/data/api/)
+Explore also lists callsigns observed within 35 nautical miles of JFK. Aircraft positions come from ADS-B.lol. For a scheduled flight, the map uses a recent observation matching the active leg’s callsign and aircraft registration. A scheduled room works without coordinates. When only a receiver observation is available, SkyPing shows its timestamp and telemetry. Destination weather comes from NOAA. For schedules with a three-letter arrival airport code, SkyPing looks up the ICAO station using the OurAirports directory. [ADS-B.lol API](https://api.adsb.lol/docs) · [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/) · [NOAA weather API](https://aviationweather.gov/data/api/)
 
 Set `FLIGHT_DATA_MODE=demo` to explore scheduled, airborne, landed, canceled, and missing-position examples offline. The interface labels each fixture. Live weather requires internet access.
 
@@ -106,7 +106,7 @@ npm run migrate
 Use Node 20+ and one terminal in this folder. Run `npm ci`, then `npm start`.
 Open http://localhost:3000.
 
-1. Choose **Explore flights**, select a callsign seen near JFK, and check the timestamped **JFK area weather**.
+1. Choose **Explore flights**, select a scheduled flight, and check the timestamped weather at its arrival airport.
 2. Create a room called **Saturday airport pickup** and enter **Arrivals, door 4**. Open the tracking map. Compare the coordinates and ground speed after the cache interval. The receiver feed reports the aircraft’s last observed location.
 3. Choose **Copy share link**. Open it in a private browser window on the same laptop to show the guest view. A localhost link works on that laptop only. For a second phone, open the app using the laptop’s reachable LAN address first and copy the link from that origin.
 4. In the original browser, edit the status to **Ready for pickup**. Refresh the guest view. In **My flight rooms**, delete the room and refresh the guest link again.
