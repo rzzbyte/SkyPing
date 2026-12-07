@@ -82,7 +82,6 @@ src/flight-service.js     Provider selection, demo and optional FlightAware adap
 src/database.js           SQLite initialization and migration runner
 migrations/               Versioned SQL schema
 public/                   Static HTML, CSS, and vanilla JavaScript
-tests/                    Node.js API, provider, and time-format tests
 ```
 
 Useful commands:
@@ -91,7 +90,6 @@ Useful commands:
 npm run dev
 npm start
 npm run migrate
-npm test
 ```
 
 ## Known limitations
@@ -112,7 +110,7 @@ Open http://localhost:3000.
 4. In the original browser, edit the status to **Ready for pickup**. Refresh the guest view. In **My flight rooms**, delete the room and refresh the guest link again.
 5. For an optional classroom fallback, restart in demo mode and create the canceled example. Its details explain the missing position. The room and pickup plan also work when live weather is unavailable.
 
-Run `npm test` for the API, permissions, time-zone and flight-data checks. The five pages are Home, Explore, My flight rooms, Flight room and Add/Edit room. The backend stores rooms and cached tracking reports in SQLite. The map works offline in demo mode.
+The five pages are Home, Explore, My flight rooms, Flight room and Add/Edit room. The backend stores rooms and cached tracking reports in SQLite. The map works offline in demo mode.
 
 The presentation/SkyPing-Slides.pptx file includes the classroom walkthrough and presenter notes.
 
