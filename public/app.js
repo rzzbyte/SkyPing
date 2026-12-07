@@ -346,7 +346,7 @@ async function renderRoomForm(shareId) {
           headers: { Authorization: `Bearer ${owner.credential}` },
           body: JSON.stringify(values)
         });
-        window.location.assign(`/room/${encodeURIComponent(result.data.room.shareId)}`);
+        window.location.assign(`/room/${encodeURIComponent(result.data.room.shareId)}#updated`);
       } else {
         const result = await api("/api/rooms", {
           method: "POST",
@@ -354,7 +354,7 @@ async function renderRoomForm(shareId) {
         });
         saveOwnerReference(result.data.room.shareId, result.data.ownerCredential);
         sessionStorage.removeItem("skyping.selected-flight");
-        window.location.assign(`/room/${encodeURIComponent(result.data.room.shareId)}`);
+        window.location.assign(`/room/${encodeURIComponent(result.data.room.shareId)}#created`);
       }
     } catch (error) {
       message.innerHTML = `<p class="notice notice-error" role="alert">${escapeHtml(error.message)}</p>`;
@@ -409,6 +409,10 @@ function displayRoom({ room, tracking }, shareId) {
     <p id="refresh-message" class="refresh-message" aria-live="polite"></p>
     <p class="disclaimer">${flight.demoFixture ? "Classroom example flight." : receiver || flight.scheduleUrl ? adsbCredit() : "Flight data from FlightAware AeroAPI."} ${tracking.stale ? "The data shown above may be out of date." : ""}</p>
   `;
+  if (owner && ["#created", "#updated"].includes(location.hash)) {
+    showSuccess(location.hash === "#created" ? "Flight room created." : "Changes saved.");
+    history.replaceState(null, "", location.pathname + location.search);
+  }
   document.querySelector("#share-room").addEventListener("click", (event) => shareRoom(shareId, event.currentTarget));
   document.querySelector("#refresh-room").addEventListener("click", () => refreshRoom(shareId, true));
   renderFlightMap(app.querySelector(".flight-tracker"), flight, tracking.stale ? Date.parse(tracking.fetchedAt) : Date.now());
@@ -434,6 +438,14 @@ async function refreshRoom(shareId, showMessage) {
   }
 }
 
+function showSuccess(message) {
+  const notice = document.createElement("p");
+  notice.className = "notice notice-live";
+  notice.setAttribute("role", "status");
+  notice.textContent = message;
+  app.prepend(notice);
+}
+
 async function deleteRoom(shareId) {
   if (!window.confirm("Delete this flight room? Anyone with its link will no longer be able to view it.")) return;
   const owner = getOwnerReference(shareId);
@@ -445,6 +457,7 @@ async function deleteRoom(shareId) {
     });
     removeOwnerReference(shareId);
     await renderRooms();
+    showSuccess("Flight room deleted.");
   } catch (error) {
     window.alert(`The room could not be deleted: ${error.message}`);
   }
