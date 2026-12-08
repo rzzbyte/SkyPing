@@ -33,20 +33,24 @@ export function validateLiveSearchDate(flightDate, today = new Date().toISOStrin
 
 export function createFlightProvider({ mode, apiKey, cacheSeconds = 60, fetchImpl = fetch }) {
   if (mode === "adsb") return adsbProvider(fetchImpl, FlightProviderError);
-  if (mode === "demo") {
-    return {
-      mode,
-      searchFlights: async (flightNumber, flightDate) => demoFlights(flightNumber, flightDate),
-      getFlight: async (providerFlightId, snapshot) => {
-        const fixture = demoFlights(snapshot.flightNumber, snapshot.flightDate)
-          .find((flight) => flight.providerFlightId === providerFlightId);
-        if (!fixture) throw new FlightProviderError("That demo flight is no longer available.", 404);
-        return fixture;
-      }
-    };
-  }
+  if (mode === "live") return aeroApiProvider(apiKey, cacheSeconds, fetchImpl);
+  if (mode !== "demo") throw new Error("Flight provider mode must be adsb, live, or demo.");
 
-  if (mode !== "live") throw new Error("Flight provider mode must be adsb, live, or demo.");
+  return {
+    mode,
+    async searchFlights(flightNumber, flightDate) {
+      return demoFlights(flightNumber, flightDate);
+    },
+    async getFlight(providerFlightId, snapshot) {
+      const flights = demoFlights(snapshot.flightNumber, snapshot.flightDate);
+      const fixture = flights.find(flight => flight.providerFlightId === providerFlightId);
+      if (!fixture) throw new FlightProviderError("That demo flight is no longer available.", 404);
+      return fixture;
+    }
+  };
+}
+
+function aeroApiProvider(apiKey, cacheSeconds, fetchImpl) {
   if (!apiKey) {
     throw new FlightProviderError("Live flight data is selected, but the server has no AeroAPI key configured.", 503);
   }
@@ -83,17 +87,17 @@ export function createFlightProvider({ mode, apiKey, cacheSeconds = 60, fetchImp
   }
 
   return {
-    mode,
+    mode: "live",
     cacheSeconds,
     async searchFlights(flightNumber, flightDate) {
       const window = searchWindow(flightDate);
-      const response = await request(`/flights/${encodeURIComponent(flightNumber.replace(/\s+/g, "").toUpperCase())}`, {
+      const requestedIdent = flightNumber.replace(/\s+/g, "").toUpperCase();
+      const response = await request(`/flights/${encodeURIComponent(requestedIdent)}`, {
         ident_type: "designator",
         start: window.start,
         end: window.end,
         max_pages: "2"
       });
-      const requestedIdent = flightNumber.replace(/\s+/g, "").toUpperCase();
       return (response.flights || [])
         .filter((flight) => [flight.ident, flight.ident_icao, flight.ident_iata]
           .some((ident) => typeof ident === "string" && ident.replace(/\s+/g, "").toUpperCase() === requestedIdent))
@@ -112,49 +116,56 @@ export function createFlightProvider({ mode, apiKey, cacheSeconds = 60, fetchImp
   };
 }
 
-export function normalizeFlight(flight) {
-  const statusText = typeof flight.status === "string" ? flight.status.trim() : "";
-  let status = "Status unavailable";
-  if (flight.cancelled === true || statusText.toLowerCase().includes("cancel")) status = "Canceled";
-  else if (flight.diverted === true || statusText.toLowerCase().includes("divert")) status = "Diverted";
-  else if (flight.actual_in || flight.actual_on || flight.arrived === true || statusText.toLowerCase().includes("landed")) status = "Landed";
-  else if (flight.actual_off || flight.status === "A" || statusText.toLowerCase().includes("en route") || statusText.toLowerCase().includes("airborne")) status = "Airborne";
-  else if (statusText) status = statusText;
-  else if (flight.scheduled_out || flight.scheduled_off) status = "Scheduled";
+function airlineStatus(flight) {
+  const text = typeof flight.status === "string" ? flight.status.trim() : "";
+  const lower = text.toLowerCase();
+  if (flight.cancelled === true || lower.includes("cancel")) return "Canceled";
+  if (flight.diverted === true || lower.includes("divert")) return "Diverted";
+  if (flight.actual_in || flight.actual_on || flight.arrived === true || lower.includes("landed")) return "Landed";
+  if (flight.actual_off || flight.status === "A" || lower.includes("en route") || lower.includes("airborne")) return "Airborne";
+  if (text) return text;
+  if (flight.scheduled_out || flight.scheduled_off) return "Scheduled";
+  return "Status unavailable";
+}
 
+function arrivalTime(flight) {
+  const actual = flight.actual_in || flight.actual_on;
+  if (actual) return { time: actual, kind: "actual" };
+  const estimated = flight.estimated_in || flight.estimated_on;
+  if (estimated) return { time: estimated, kind: "estimated" };
+  const scheduled = flight.scheduled_in || flight.scheduled_on;
+  if (scheduled) return { time: scheduled, kind: "scheduled" };
+  return null;
+}
+
+function lastPosition(flight) {
   const position = flight.last_position || (Array.isArray(flight.positions) ? flight.positions.at(-1) : null);
   const latitude = finiteOrNull(position?.latitude);
   const longitude = finiteOrNull(position?.longitude);
-  const validPosition = position
-    && Number.isFinite(latitude) && latitude >= -90 && latitude <= 90
-    && Number.isFinite(longitude) && longitude >= -180 && longitude <= 180;
-  const arrival = flight.actual_in || flight.actual_on
-    ? { time: flight.actual_in || flight.actual_on, kind: "actual" }
-    : flight.estimated_in || flight.estimated_on
-      ? { time: flight.estimated_in || flight.estimated_on, kind: "estimated" }
-      : flight.scheduled_in || flight.scheduled_on
-        ? { time: flight.scheduled_in || flight.scheduled_on, kind: "scheduled" }
-        : null;
+  if (latitude === null || Math.abs(latitude) > 90 || longitude === null || Math.abs(longitude) > 180) return null;
+  return {
+    latitude,
+    longitude,
+    timestamp: position.timestamp || null,
+    altitudeHundredsOfFeet: finiteOrNull(position.altitude),
+    groundspeedKnots: finiteOrNull(position.groundspeed),
+    heading: finiteOrNull(position.heading),
+    updateType: position.update_type || null
+  };
+}
 
+export function normalizeFlight(flight) {
   return {
     flightNumber: (flight.ident_icao || flight.ident_iata || flight.ident || "").replace(/\s+/g, "").toUpperCase(),
     providerFlightId: flight.fa_flight_id || "",
     departureTime: flight.scheduled_out || flight.scheduled_off || null,
     estimatedDepartureTime: flight.estimated_out || flight.estimated_off || null,
     actualDepartureTime: flight.actual_out || flight.actual_off || null,
-    arrival,
-    airlineStatus: status,
+    arrival: arrivalTime(flight),
+    airlineStatus: airlineStatus(flight),
     origin: normalizeAirport(flight.origin),
     destination: normalizeAirport(flight.destination),
-    position: validPosition ? {
-      latitude,
-      longitude,
-      timestamp: position.timestamp || null,
-      altitudeHundredsOfFeet: finiteOrNull(position.altitude),
-      groundspeedKnots: finiteOrNull(position.groundspeed),
-      heading: finiteOrNull(position.heading),
-      updateType: position.update_type || null
-    } : null,
+    position: lastPosition(flight),
     aircraftType: flight.aircraft_type || null
   };
 }
@@ -178,7 +189,7 @@ function demoFlights(flightNumber, flightDate) {
   const ident = flightNumber.replace(/\s+/g, "").toUpperCase();
   const day = Date.parse(`${flightDate}T00:00:00Z`);
   const makeTime = (hours, minutes = 0) => new Date(day + hours * 3600000 + minutes * 60000).toISOString();
-  const make = (key, offset, status, route, position, arrivalKind, departureHour, arrivalHour) => {
+  const make = (key, status, route, position, arrivalKind, departureHour, arrivalHour) => {
     const arrival = status === "Canceled" ? null : {
       time: makeTime(arrivalHour),
       kind: arrivalKind
@@ -186,9 +197,9 @@ function demoFlights(flightNumber, flightDate) {
     return {
       flightNumber: ident, flightDate,
       providerFlightId: `demo-${ident}-${flightDate}-${key}`,
-      departureTime: makeTime(departureHour + offset),
-      estimatedDepartureTime: status === "Scheduled" ? makeTime(departureHour + offset, 20) : null,
-      actualDepartureTime: status === "Airborne" || status === "Landed" ? makeTime(departureHour + offset, 12) : null,
+      departureTime: makeTime(departureHour),
+      estimatedDepartureTime: status === "Scheduled" ? makeTime(departureHour, 20) : null,
+      actualDepartureTime: status === "Airborne" || status === "Landed" ? makeTime(departureHour, 12) : null,
       arrival,
       airlineStatus: status,
       origin: route.origin,
@@ -196,7 +207,7 @@ function demoFlights(flightNumber, flightDate) {
       position: position ? {
         latitude: position[0],
         longitude: position[1],
-        timestamp: makeTime(departureHour + offset + 2, 15),
+        timestamp: makeTime(departureHour + 2, 15),
         altitudeHundredsOfFeet: 340,
         groundspeedKnots: 462,
         heading: 91,
@@ -213,11 +224,11 @@ function demoFlights(flightNumber, flightDate) {
   ];
 
   return [
-    make("scheduled", 0, "Scheduled", routes[0], null, "estimated", 13, 16),
-    make("airborne", 1, "Airborne", routes[0], [39.7392, -104.9903], "estimated", 9, 16),
-    make("landed", 0, "Landed", routes[1], [37.6213, -122.379], "actual", 5, 8),
-    make("canceled", 0, "Canceled", routes[1], null, "scheduled", 15, 18),
-    make("no-position", 2, "Airborne", routes[1], null, "estimated", 10, 18)
+    make("scheduled", "Scheduled", routes[0], null, "estimated", 13, 16),
+    make("airborne", "Airborne", routes[0], [39.7392, -104.9903], "estimated", 10, 16),
+    make("landed", "Landed", routes[1], [37.6213, -122.379], "actual", 5, 8),
+    make("canceled", "Canceled", routes[1], null, "scheduled", 15, 18),
+    make("no-position", "Airborne", routes[1], null, "estimated", 12, 18)
   ];
 }
 

@@ -32,3 +32,17 @@ export function formatClockTime(value, timeZone = getViewerTimeZone()) {
     return "Unavailable";
   }
 }
+
+export function formatDateOnly(value) {
+  if (!value) return "Date unavailable";
+  const date = new Date(`${value}T12:00:00Z`);
+  return Number.isFinite(date.getTime())
+    ? new Intl.DateTimeFormat(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }).format(date)
+    : "Date unavailable";
+}
+
+export function localDateToday() {
+  const parts = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const value = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  return `${value.year}-${value.month}-${value.day}`;
+}

@@ -17,26 +17,33 @@ export function createWeatherLookup(fetchImpl = fetch) {
         const row = rows.find(item => item.icaoId === station);
         return row ? { station, time: new Date(row.obsTime * 1000).toISOString(), temperature: row.temp, wind: row.wspd } : null;
       } catch (error) {
-        if (attempt || (response && response.status >= 400 && response.status < 500 && response.status !== 408)) throw error;
+        const clientError = response?.status >= 400 && response.status < 500 && response.status !== 408;
+        if (attempt === 1 || clientError) throw error;
       }
+    }
+  }
+
+  async function refresh(station, cached) {
+    try {
+      const data = await observation(station);
+      if (cache.size >= 256 && !cache.has(station)) cache.delete(cache.keys().next().value);
+      const lifetime = data ? 5 * 60_000 : 30_000;
+      cache.set(station, { data, expires: Date.now() + lifetime });
+      return { data };
+    } catch (error) {
+      if (cached?.data && Date.now() - Date.parse(cached.data.time) < 3 * 3_600_000) {
+        return { data: cached.data, stale: true };
+      }
+      throw error;
     }
   }
 
   return async function lookup(station) {
     const cached = cache.get(station);
     if (cached && Date.now() < cached.expires) return { data: cached.data };
+    // Anyone checking the same airport can share the weather request already in progress.
     if (!pending.has(station)) {
-      const request = observation(station).then(data => {
-        if (cache.size >= 256 && !cache.has(station)) cache.delete(cache.keys().next().value);
-        cache.set(station, { data, expires: Date.now() + (data ? 300000 : 30000) });
-        return { data };
-      }).catch(error => {
-        if (cached?.data && Date.now() - Date.parse(cached.data.time) < 3 * 3600000) {
-          return { data: cached.data, stale: true };
-        }
-        throw error;
-      }).finally(() => pending.delete(station));
-      pending.set(station, request);
+      pending.set(station, refresh(station, cached).finally(() => pending.delete(station)));
     }
     return pending.get(station);
   };

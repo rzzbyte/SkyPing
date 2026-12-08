@@ -26,7 +26,7 @@ export async function openDatabase(databasePath) {
     db.run("BEGIN");
     try {
       db.exec(fs.readFileSync(path.join(migrationsDirectory, name), "utf8"));
-      run(db, "INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)", [name, new Date().toISOString()]);
+      db.run("INSERT INTO schema_migrations (name, applied_at) VALUES (?, ?)", [name, new Date().toISOString()]);
       db.run("COMMIT");
     } catch (error) {
       db.run("ROLLBACK");
@@ -43,14 +43,29 @@ export async function openDatabase(databasePath) {
 
   return {
     getRoom(shareId) {
-      return query(db, "SELECT * FROM rooms WHERE share_id = ?", [shareId])[0] || null;
+      const [row] = query(db, "SELECT * FROM rooms WHERE share_id = ?", [shareId]);
+      if (!row) return null;
+      return {
+        id: row.id,
+        shareId: row.share_id,
+        title: row.title,
+        flightNumber: row.flight_number,
+        flightDate: row.flight_date,
+        providerFlightId: row.provider_flight_id,
+        flight: JSON.parse(row.flight_snapshot),
+        pickupNote: row.pickup_note,
+        travelerStatus: row.traveler_status,
+        createdAt: row.created_at,
+        updatedAt: row.updated_at,
+        ownerTokenHash: row.owner_token_hash
+      };
     },
     getCachedTracking(providerFlightId) {
       const row = query(db, "SELECT * FROM tracking_cache WHERE provider_flight_id = ?", [providerFlightId])[0];
       return row ? { payload: JSON.parse(row.payload_json), fetchedAt: row.fetched_at, expiresAt: row.expires_at } : null;
     },
     saveTracking(providerFlightId, payload, fetchedAt, expiresAt) {
-      run(db, `INSERT INTO tracking_cache (provider_flight_id, payload_json, fetched_at, expires_at)
+      db.run(`INSERT INTO tracking_cache (provider_flight_id, payload_json, fetched_at, expires_at)
         VALUES (?, ?, ?, ?)
         ON CONFLICT(provider_flight_id) DO UPDATE SET
           payload_json = excluded.payload_json,
@@ -60,7 +75,7 @@ export async function openDatabase(databasePath) {
       persist();
     },
     createRoom(room) {
-      run(db, `INSERT INTO rooms (
+      db.run(`INSERT INTO rooms (
         id, flight_number, flight_date, provider_flight_id, flight_snapshot, title,
         share_id, owner_token_hash, pickup_note, traveler_status, created_at, updated_at
       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -69,7 +84,7 @@ export async function openDatabase(databasePath) {
         room.flightNumber,
         room.flightDate,
         room.providerFlightId,
-        JSON.stringify(room.flightSnapshot),
+        JSON.stringify(room.flight),
         room.title,
         room.shareId,
         room.ownerTokenHash,
@@ -81,7 +96,7 @@ export async function openDatabase(databasePath) {
       persist();
     },
     updateRoom(shareId, changes, updatedAt) {
-      run(db, `UPDATE rooms
+      db.run(`UPDATE rooms
         SET title = ?, pickup_note = ?, traveler_status = ?, updated_at = ?
         WHERE share_id = ?`,
       [changes.title, changes.pickupNote, changes.travelerStatus, updatedAt, shareId]);
@@ -89,11 +104,10 @@ export async function openDatabase(databasePath) {
       return this.getRoom(shareId);
     },
     deleteRoom(shareId) {
-      const room = this.getRoom(shareId);
-      if (!room) return false;
-      run(db, "DELETE FROM rooms WHERE share_id = ?", [shareId]);
-      persist();
-      return true;
+      db.run("DELETE FROM rooms WHERE share_id = ?", [shareId]);
+      const deleted = db.getRowsModified() > 0;
+      if (deleted) persist();
+      return deleted;
     },
     close() {
       persist();
@@ -117,8 +131,4 @@ function query(db, sql, parameters = []) {
   } finally {
     statement.free();
   }
-}
-
-function run(db, sql, parameters = []) {
-  db.run(sql, parameters);
 }

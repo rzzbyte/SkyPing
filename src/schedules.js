@@ -17,8 +17,13 @@ async function readTracker(fetchImpl, url) {
   return tracker;
 }
 
-export async function jfkDepartures(fetchImpl) {
-  const date = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+export function jfkDate(now = new Date()) {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit"
+  }).format(now);
+}
+
+export async function jfkDepartures(fetchImpl, date = jfkDate()) {
   const [year, month, day] = date.split("-");
   const url = base + "/departures/JFK?" + new URLSearchParams({ year, month, date: day });
   const tracker = await readTracker(fetchImpl, url);
@@ -30,6 +35,57 @@ export async function jfkDepartures(fetchImpl) {
   });
   rows.sort((a, b) => Math.abs(Date.parse(a.sortTime) - Date.now()) - Math.abs(Date.parse(b.sortTime) - Date.now()));
   return [...new Set(rows.map(row => row.carrier.fs + row.carrier.flightNumber))].slice(0, 6);
+}
+
+function otherLegIds(tracker, date) {
+  if (!Array.isArray(tracker.otherDays)) return [];
+  const [year, month, day] = date.split("-");
+  const label = day + "-" + months[Number(month) - 1];
+  const entry = tracker.otherDays.find(item => String(item.year) === year && item.date1 === label);
+  const ids = new Set();
+  for (const flight of entry?.flights || []) {
+    const id = new URL(flight.url, base).searchParams.get("flightId");
+    if (/^\d+$/.test(id) && id !== String(tracker.flight?.flightId)) ids.add(id);
+  }
+  return [...ids];
+}
+
+function matchesRequest(flight, carrier, number, date, selectedId) {
+  if (!flight?.schedule || !flight.departureAirport || !flight.arrivalAirport) return false;
+  const ticket = flight.ticketHeader;
+  return ticket?.carrier?.fs === carrier
+    && String(ticket.flightNumber) === number
+    && String(flight.schedule.scheduledDeparture).startsWith(date + "T")
+    && /^\d+$/.test(flight.flightId)
+    && (!selectedId || selectedId === String(flight.flightId));
+}
+
+function formatFlight(flight, ident, date, url) {
+  const schedule = flight.schedule;
+  const detail = new URL(url);
+  detail.searchParams.set("flightId", flight.flightId);
+  const kind = schedule.estimatedActualArrivalTitle?.toLowerCase();
+  let arrival = { time: schedule.scheduledArrivalUTC, kind: "scheduled" };
+  if (schedule.estimatedActualArrivalUTC && ["actual", "estimated"].includes(kind)) {
+    arrival = { time: schedule.estimatedActualArrivalUTC, kind };
+  }
+  const result = {
+    flightNumber: ident,
+    flightDate: date,
+    providerFlightId: `schedule:${date}:${ident}:${flight.flightId}`,
+    departureTime: schedule.scheduledDepartureUTC,
+    actualDepartureTime: schedule.estimatedActualDepartureTitle === "Actual" ? schedule.estimatedActualDepartureUTC : null,
+    arrival,
+    origin: airport(flight.departureAirport),
+    destination: airport(flight.arrivalAirport),
+    airlineStatus: flight.status?.status || "Status unavailable",
+    aircraftType: flight.additionalFlightInfo?.equipment?.name || null,
+    registration: flight.positional?.flexTrack?.tailNumber || null,
+    scheduleUrl: detail.href,
+    position: null
+  };
+  if (flight.scheduleAsOf) result.scheduleAsOf = flight.scheduleAsOf;
+  return result;
 }
 
 export function createScheduleLookup(fetchImpl) {
@@ -67,15 +123,13 @@ export function createScheduleLookup(fetchImpl) {
     const [, carrier, num] = parts;
     const [year, month, day] = date.split("-");
     const url = new URL(base + "/" + carrier + "/" + num);
-    url.search = new URLSearchParams({ year, month: String(+month), date: String(+day) });
+    url.search = new URLSearchParams({ year, month: String(Number(month)), date: String(Number(day)) });
     if (selectedId) url.searchParams.set("flightId", selectedId);
     const tracker = await page(url.href);
     const records = [tracker.flight];
-    if (!selectedId && Array.isArray(tracker.otherDays)) {
-      const list = tracker.otherDays.find(d => String(d.year) === year && d.date1 === day + "-" + months[+month - 1]);
-      const ids = new Set((list?.flights || []).map(f => new URL(f.url, base).searchParams.get("flightId")));
-      const others = [...ids].filter(id => /^\d+$/.test(id) && id !== String(tracker.flight?.flightId));
-      const legs = await Promise.allSettled(others.map(id => {
+    // A ticket number can have several departures on the same day.
+    if (!selectedId) {
+      const legs = await Promise.allSettled(otherLegIds(tracker, date).map(id => {
         const leg = new URL(url);
         leg.searchParams.set("flightId", id);
         return page(leg.href);
@@ -84,29 +138,11 @@ export function createScheduleLookup(fetchImpl) {
         if (result.status === "fulfilled") records.push(result.value.flight);
       }
       const failed = legs.find(result => result.status === "rejected");
-      if (failed && !records.some(record => record?.schedule?.scheduledDeparture?.startsWith(date + "T"))) throw failed.reason;
+      const hasDatedFlight = records.some(record => record?.schedule?.scheduledDeparture?.startsWith(date + "T"));
+      if (failed && !hasDatedFlight) throw failed.reason;
     }
-    return records.flatMap(f => {
-      if (!f?.schedule || !f.departureAirport || !f.arrivalAirport) return [];
-      const ticket = f.ticketHeader;
-      if (ticket?.carrier?.fs !== carrier || String(ticket.flightNumber) !== num ||
-          !String(f.schedule.scheduledDeparture).startsWith(date + "T") || !/^\d+$/.test(f.flightId) ||
-          (selectedId && selectedId !== String(f.flightId))) return [];
-      const s = f.schedule;
-      const detail = new URL(url); detail.searchParams.set("flightId", f.flightId);
-      const kind = s.estimatedActualArrivalTitle?.toLowerCase();
-      return [{
-        flightNumber: ident, flightDate: date, providerFlightId: `schedule:${date}:${ident}:${f.flightId}`,
-        departureTime: s.scheduledDepartureUTC,
-        ...(f.scheduleAsOf && { scheduleAsOf: f.scheduleAsOf }),
-        actualDepartureTime: s.estimatedActualDepartureTitle === "Actual" ? s.estimatedActualDepartureUTC : null,
-        arrival: s.estimatedActualArrivalUTC && ["actual", "estimated"].includes(kind)
-          ? { time: s.estimatedActualArrivalUTC, kind } : { time: s.scheduledArrivalUTC, kind: "scheduled" },
-        origin: airport(f.departureAirport), destination: airport(f.arrivalAirport),
-        airlineStatus: f.status?.status || "Status unavailable", aircraftType: f.additionalFlightInfo?.equipment?.name || null,
-        registration: f.positional?.flexTrack?.tailNumber || null, scheduleUrl: detail.href,
-        position: null
-      }];
-    });
+    return records
+      .filter(flight => matchesRequest(flight, carrier, num, date, selectedId))
+      .map(flight => formatFlight(flight, ident, date, url));
   };
 }
