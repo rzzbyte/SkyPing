@@ -1,3 +1,4 @@
+// Browser entry point. The URL selects one of the five pages.
 import { api, app, escapeHtml, showModeBadge, showTemplate } from "./page.js";
 import { renderExplore } from "./explore.js";
 import { renderRooms } from "./rooms.js";
@@ -33,7 +34,13 @@ async function loadPage() {
   const details = path.match(/^\/room\/([A-Za-z0-9_-]{32,64})$/);
   if (details) return renderRoom(details[1], config.refreshSeconds);
 
-  app.innerHTML = `<div class="empty-state"><span class="empty-icon" aria-hidden="true">?</span><h1>Page not found</h1><p>This SkyPing page does not exist or its link is incomplete.</p><a class="button button-primary" href="/">Go to SkyPing home</a></div>`;
+  app.innerHTML = `
+    <div class="empty-state">
+      <span class="empty-icon" aria-hidden="true">?</span>
+      <h1>Page not found</h1>
+      <p>This SkyPing page does not exist or its link is incomplete.</p>
+      <a class="button button-primary" href="/">Go to SkyPing home</a>
+    </div>`;
 }
 
 function markNavigation(page) {
@@ -41,5 +48,10 @@ function markNavigation(page) {
 }
 
 loadPage().catch(error => {
-  app.innerHTML = `<div class="notice notice-error" role="alert"><h1>SkyPing could not load this page</h1><p>${escapeHtml(error.message)}</p><a class="button button-outline" href="/">Return home</a></div>`;
+  app.innerHTML = `
+    <div class="notice notice-error" role="alert">
+      <h1>SkyPing could not load this page</h1>
+      <p>${escapeHtml(error.message)}</p>
+      <a class="button button-outline" href="/">Return home</a>
+    </div>`;
 });

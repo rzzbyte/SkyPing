@@ -1,3 +1,4 @@
+// Start one Express server with the configured flight source and SQLite file.
 import { config } from "./src/config.js";
 import { openDatabase } from "./src/database.js";
 import { createFlightProvider } from "./src/flight-service.js";

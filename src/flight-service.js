@@ -1,3 +1,4 @@
+// Choose the flight data source and validate search inputs before querying it.
 import { adsbProvider } from "./adsb.js";
 const API_ORIGIN = "https://aeroapi.flightaware.com/aeroapi";
 const FLIGHT_NUMBER_PATTERN = /^(?:[A-Z]{3}|[A-Z0-9]{2})[\s-]?\d{1,4}[A-Z]?$/;

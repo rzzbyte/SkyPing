@@ -1,5 +1,6 @@
+// My flight rooms. Load the saved rooms this browser owns and show their management buttons.
 import { api, app, escapeHtml, modeNote, showSuccess } from "./page.js";
-import { getOwnerReference, loadOwnedRoom, readOwnerReferences, removeOwnerReference, shareRoom } from "./room-access.js";
+import { getOwnerReference, loadOwnedRoom, ownerHeaders, readOwnerReferences, removeOwnerReference, shareRoom } from "./room-access.js";
 import { statusClass } from "./flight-details.js";
 import { formatDateOnly } from "./time.js";
 
@@ -101,7 +102,7 @@ async function deleteRoom(shareId, mode) {
   try {
     await api(`/api/rooms/${encodeURIComponent(shareId)}`, {
       method: "DELETE",
-      headers: { Authorization: `Bearer ${owner.credential}` }
+      headers: ownerHeaders(owner)
     });
     removeOwnerReference(shareId);
     await renderRooms(mode);

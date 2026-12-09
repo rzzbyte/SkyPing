@@ -1,5 +1,6 @@
+// Add/Edit page. One HTML form creates a room or updates the selected room.
 import { api, app, escapeHtml, modeNote, showTemplate } from "./page.js";
-import { canStoreOwnerReferences, getOwnerReference, loadOwnedRoom, saveOwnerReference } from "./room-access.js";
+import { canStoreOwnerReferences, getOwnerReference, loadOwnedRoom, ownerHeaders, saveOwnerReference } from "./room-access.js";
 import { positionText, statusClass } from "./flight-details.js";
 import { formatDateOnly } from "./time.js";
 
@@ -20,7 +21,12 @@ export async function renderRoomForm(mode, shareId) {
     try {
       room = await loadOwnedRoom(owner);
     } catch (error) {
-      app.innerHTML = `<div class="notice notice-error" role="alert"><h1>Could not open the editor</h1><p>${escapeHtml(error.message)}</p><a class="button button-outline" href="/room/${encodeURIComponent(shareId)}">View the shared room</a></div>`;
+      app.innerHTML = `
+        <div class="notice notice-error" role="alert">
+          <h1>Could not open the editor</h1>
+          <p>${escapeHtml(error.message)}</p>
+          <a class="button button-outline" href="/room/${encodeURIComponent(shareId)}">View the shared room</a>
+        </div>`;
       return;
     }
   } else {
@@ -30,7 +36,12 @@ export async function renderRoomForm(mode, shareId) {
       selectedFlight = null;
     }
     if (!selectedFlight) {
-      app.innerHTML = `<div class="empty-state"><h1>Choose a flight first</h1><p>Search for a flight and choose an exact departure before creating a room.</p><a class="button button-primary" href="/explore">Explore flights</a></div>`;
+      app.innerHTML = `
+        <div class="empty-state">
+          <h1>Choose a flight first</h1>
+          <p>Search for a flight and choose an exact departure before creating a room.</p>
+          <a class="button button-primary" href="/explore">Explore flights</a>
+        </div>`;
       return;
     }
   }
@@ -96,7 +107,7 @@ async function saveRoom(event, flight, owner) {
     if (owner) {
       const result = await api(`/api/rooms/${encodeURIComponent(owner.shareId)}`, {
         method: "PATCH",
-        headers: { Authorization: `Bearer ${owner.credential}` },
+        headers: ownerHeaders(owner),
         body: JSON.stringify(values)
       });
       window.location.assign(`/room/${encodeURIComponent(result.data.room.shareId)}#updated`);

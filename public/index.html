@@ -1,16 +1,19 @@
 <!doctype html>
 <html lang="en">
+
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#10263a">
-    <meta name="description" content="Follow a flight together, share the latest available updates, and coordinate an easy pickup.">
+    <meta name="description"
+      content="Follow a flight together, share the latest available updates, and coordinate an easy pickup.">
     <title>SkyPing — flights, shared simply</title>
     <link rel="stylesheet" href="/styles.css">
     <link rel="stylesheet" href="/map-assets/leaflet.css">
     <script defer src="/map-assets/leaflet.js"></script>
     <script type="module" src="/app.js"></script>
   </head>
+
   <body>
     <a class="skip-link" href="#main-content">Skip to content</a>
     <header class="site-header">
@@ -29,35 +32,73 @@
         <p class="loading-state">Getting SkyPing ready…</p>
       </div>
     </main>
+    <!-- Home -->
     <template id="home-page">
       <section class="hero">
         <div class="hero-copy">
           <h1>Plan your <span>airport pickup.</span></h1>
-          <p class="hero-intro">Share a flight’s latest update and a meeting spot with the person picking you up.</p>
+          <p class="hero-intro">Share a flight’s latest update and a meeting spot with the person picking you
+            up.</p>
           <div class="hero-actions">
             <a class="button button-primary" href="/explore">Explore flights <span aria-hidden="true">→</span></a>
             <a class="button button-quiet" href="/rooms">Open my flight rooms</a>
           </div>
-          <p class="storage-note">Your rooms and owner access are saved in this browser. Clearing browser storage can remove your management access.</p>
+          <p class="storage-note">Your rooms and owner access are saved in this browser. Clearing browser
+            storage can remove your management access.</p>
         </div>
         <div class="hero-card" aria-label="Example shared flight update">
-          <div class="hero-card-top"><span class="live-dot"></span><span>Example flight room</span><span class="plane-icon" aria-hidden="true">✈</span></div>
-          <div class="route-display"><span>JFK</span><i aria-hidden="true"></i><span>LAX</span></div>
-          <div class="route-cities"><span>New York</span><span>Los Angeles</span></div>
+          <div class="hero-card-top">
+            <span class="live-dot"></span>
+            <span>Example flight room</span>
+            <span class="plane-icon" aria-hidden="true">✈</span>
+          </div>
+          <div class="route-display">
+            <span>JFK</span>
+            <i aria-hidden="true"></i>
+            <span>LAX</span>
+          </div>
+          <div class="route-cities">
+            <span>New York</span>
+            <span>Los Angeles</span>
+          </div>
           <div class="hero-card-divider"></div>
-          <div class="hero-card-data"><span><small>FLIGHT STATUS</small><strong>Airborne</strong></span><span><small>PICKUP PLAN</small><strong>Arrivals, door 4</strong></span></div>
-          <div class="hero-card-footer"><span class="status-pill status-airborne"><span class="live-dot"></span> Traveling</span><span aria-hidden="true">↗</span></div>
+          <div class="hero-card-data">
+            <span>
+              <small>FLIGHT STATUS</small>
+              <strong>Airborne</strong>
+            </span>
+            <span>
+              <small>PICKUP PLAN</small>
+              <strong>Arrivals, door 4</strong>
+            </span>
+          </div>
+          <div class="hero-card-footer">
+            <span class="status-pill status-airborne"><span class="live-dot"></span> Traveling</span>
+            <span aria-hidden="true">↗</span>
+          </div>
         </div>
       </section>
       <section class="how-section">
-        <div class="section-heading"><h2>How a flight room works</h2></div>
+        <div class="section-heading">
+          <h2>How a flight room works</h2>
+        </div>
         <div class="steps-grid">
-          <article class="step-card"><h3>Find the flight</h3><p>Look up a flight number and choose the aircraft you want to follow.</p></article>
-          <article class="step-card"><h3>Make a room</h3><p>Add a pickup note and let your friends or family know what to expect.</p></article>
-          <article class="step-card"><h3>Share the link</h3><p>Everyone sees the latest available flight details in their own time zone.</p></article>
+          <article class="step-card">
+            <h3>Find the flight</h3>
+            <p>Look up a flight number and choose the aircraft you want to follow.</p>
+          </article>
+          <article class="step-card">
+            <h3>Make a room</h3>
+            <p>Add a pickup note and let your friends or family know what to expect.</p>
+          </article>
+          <article class="step-card">
+            <h3>Share the link</h3>
+            <p>Everyone sees the latest available flight details in their own time zone.</p>
+          </article>
         </div>
       </section>
     </template>
+    <!-- Explore flights -->
     <template id="explore-page">
       <section class="page-heading">
         <div>
@@ -70,20 +111,23 @@
         <label class="field">
           <span>Flight number</span>
           <input id="flight-number" name="flightNumber" type="text" inputmode="text" autocomplete="off"
-                 placeholder="e.g. AAL100" maxlength="9" required aria-describedby="search-hint">
+            placeholder="e.g. AAL100" maxlength="9" required aria-describedby="search-hint">
         </label>
         <label class="field">
           <span>Departure date</span>
           <input id="flight-date" name="date" type="date" required>
         </label>
-        <button class="button button-primary" type="submit">Search flights <span aria-hidden="true">→</span></button>
-        <p class="field-hint" id="search-hint">Multiple departures with the same number are listed separately.</p>
+        <button class="button button-primary" type="submit">Search flights <span
+            aria-hidden="true">→</span></button>
+        <p class="field-hint" id="search-hint">Multiple departures with the same number are listed separately.
+        </p>
       </form>
       <div id="nearby" class="nearby" aria-live="polite">Finding JFK flights…</div>
       <div id="search-status" class="screen-reader-only" role="status" aria-live="polite"></div>
       <section id="flight-results" class="results-section" aria-label="Flight search results"></section>
     </template>
 
+    <!-- Add or edit a room -->
     <template id="room-form-page">
       <section class="page-heading">
         <div>
@@ -101,7 +145,8 @@
           </label>
           <label class="field">
             <span>Pickup note</span>
-            <textarea name="pickupNote" maxlength="280" rows="4" placeholder="Where should your pickup meet you?"></textarea>
+            <textarea name="pickupNote" maxlength="280" rows="4"
+              placeholder="Where should your pickup meet you?"></textarea>
             <small>Up to 280 characters. Shared with everyone viewing the room.</small>
           </label>
           <label class="field">
@@ -118,7 +163,8 @@
             <button class="button button-primary" type="submit">Create flight room</button>
             <a class="button button-quiet" id="cancel-form" href="/explore">Cancel</a>
           </div>
-          <p class="storage-note">Owner access is kept in this browser only. Clearing its storage can permanently remove your management access.</p>
+          <p class="storage-note">Owner access is kept in this browser only. Clearing its storage can
+            permanently remove your management access.</p>
         </form>
         <aside class="flight-summary-card"></aside>
       </div>
@@ -130,4 +176,5 @@
       <span>Flight times include the time zone.</span>
     </footer>
   </body>
+
 </html>

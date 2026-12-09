@@ -1,12 +1,13 @@
 import { Router } from "express";
 import { randomBytes, randomUUID } from "node:crypto";
-import { createOwnerCredential, getBearerCredential, hashOwnerCredential, verifyOwnerCredential } from "./owner-auth.js";
+import { createOwnerCredential, hashOwnerCredential, requireOwner } from "./owner-auth.js";
 import { FlightProviderError, TRAVELER_STATUSES, validateFlightSearch } from "./flight-service.js";
 
 // Every route here starts with /api/rooms.
 export function roomRoutes({ database, provider, mode, cacheSeconds }) {
   const router = Router();
 
+  // Create a room and return its owner key to the creating browser.
   router.post("/", async (request, response) => {
     const input = request.body || {};
     const flight = input.flight;
@@ -60,6 +61,7 @@ export function roomRoutes({ database, provider, mode, cacheSeconds }) {
     next();
   });
 
+  // Shared link: anyone with the link can read the room or refresh its flight data.
   async function showRoom(request, response) {
     const tracking = await getTracking(request.room);
     response.json({ data: { room: publicRoom(request.room), tracking } });
@@ -67,6 +69,7 @@ export function roomRoutes({ database, provider, mode, cacheSeconds }) {
   router.get("/:shareId", showRoom);
   router.post("/:shareId/refresh", showRoom);
 
+  // Owner routes: Express checks the key before loading the editor, saving edits or deleting.
   router.get("/:shareId/owner", requireOwner, (request, response) => {
     response.json({ data: { room: publicRoom(request.room) } });
   });
@@ -123,16 +126,6 @@ function flightSource(room) {
   if (room.flight.demoFixture) return "demo";
   if (/^(adsb|schedule):/.test(room.providerFlightId)) return "adsb";
   return "live";
-}
-
-async function requireOwner(request, response, next) {
-  const credential = getBearerCredential(request);
-  try {
-    if (credential && await verifyOwnerCredential(credential, request.room.ownerTokenHash)) return next();
-  } catch {
-    return response.status(500).json({ error: { code: "INTERNAL_ERROR", message: "SkyPing could not verify owner access." } });
-  }
-  response.status(401).json({ error: { code: "OWNER_AUTH_REQUIRED", message: "Owner access is required for this action." } });
 }
 
 function publicRoom(room) {

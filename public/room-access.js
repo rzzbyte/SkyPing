@@ -1,3 +1,4 @@
+// Room access in the browser. The share link is public. The private owner key stays in local storage.
 import { api } from "./page.js";
 
 const OWNER_STORAGE_KEY = "skyping.owner-rooms.v1";
@@ -49,9 +50,14 @@ export function canStoreOwnerReferences() {
   }
 }
 
+// Only owner requests include this header. Guests use the share ID alone.
+export function ownerHeaders(owner) {
+  return { Authorization: `Bearer ${owner.credential}` };
+}
+
 export async function loadOwnedRoom(owner) {
   const { data } = await api(`/api/rooms/${encodeURIComponent(owner.shareId)}/owner`, {
-    headers: { Authorization: `Bearer ${owner.credential}` }
+    headers: ownerHeaders(owner)
   });
   return data.room;
 }

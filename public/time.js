@@ -1,3 +1,4 @@
+// Format flight times for the traveler and the arrival airport.
 export function getViewerTimeZone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 }

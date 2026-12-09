@@ -1,3 +1,4 @@
+// Shared room page. Guests can read and refresh the pickup plan. Owners also see edit controls.
 import { api, app, adsbCredit, escapeHtml, showModeBadge, showSuccess } from "./page.js";
 import { boardingDetails, destinationWeather, bindWeatherButtons, coordinatesText, statusClass, arrivalKindLabel } from "./flight-details.js";
 import { clearFlightMaps, renderFlightMap } from "./flight-map.js";
@@ -13,7 +14,13 @@ export async function renderRoom(shareId, refreshSeconds) {
       if (!document.hidden && !document.querySelector("#refresh-room")?.disabled) refreshRoom(shareId, false);
     }, Math.max(60, refreshSeconds) * 1000);
   } catch (error) {
-    app.innerHTML = `<div class="empty-state"><span class="empty-icon" aria-hidden="true">!</span><h1>This flight room is unavailable</h1><p>${escapeHtml(error.message)}</p><a class="button button-outline" href="/explore">Explore flights</a></div>`;
+    app.innerHTML = `
+      <div class="empty-state">
+        <span class="empty-icon" aria-hidden="true">!</span>
+        <h1>This flight room is unavailable</h1>
+        <p>${escapeHtml(error.message)}</p>
+        <a class="button button-outline" href="/explore">Explore flights</a>
+      </div>`;
   }
 }
 

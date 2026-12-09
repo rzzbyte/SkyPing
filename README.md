@@ -15,6 +15,18 @@ npm start
 
 Open [SkyPing on this computer](http://localhost:3000). For development, `npm run dev` restarts the server when JavaScript files change. The first start creates `data/skyping.sqlite`. Run one server per database file.
 
+## Code to open during the presentation
+
+| On screen | Where to look | What to explain |
+| --- | --- | --- |
+| Home and Explore | [Page templates](public/index.html), [searchFlights](public/explore.js) | HTML collects the flight number and date. JavaScript sends them to Express and renders the results. |
+| Flight result | [Flight API](src/app.js), [schedule and position lookup](src/adsb.js), [progress](public/flight-progress.js) | The schedule supplies the route. A recent matching aircraft observation can add a position to the map. |
+| Create a room | [saveRoom](public/room-form.js), [room routes](src/rooms.js), [SQLite queries](src/database.js) | Submitting the pickup form sends a POST request. The server checks the flight and inserts the pickup plan into SQLite. |
+| Open the link as a guest | [Shared room](public/room.js), [public and owner routes](src/rooms.js) | A guest can see the plan and refresh the tracking data using the share ID. |
+| Edit and delete as owner | [Browser owner key](public/room-access.js), [server key check](src/owner-auth.js), [saved rooms](public/rooms.js) | The creating browser sends its private key with a change. Express checks the key before updating or deleting the row. |
+
+For a two-person demo, one presenter can show the search, map and destination weather. Hand over when a flight has been selected. The second presenter can create the pickup room, open the shared link in a private window, then return to the original browser to edit and delete.
+
 ## Follow one room through the code
 
 1. **Show the page.** `public/index.html` contains the header, navigation, Home page and HTML forms for searching and editing. All pages use `public/styles.css`. In `public/app.js`, the URL decides which page to display.

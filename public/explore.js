@@ -1,3 +1,4 @@
+// Explore page. Search by flight number and departure date, then select a flight for a room.
 import { api, escapeHtml, modeNote, showTemplate } from "./page.js";
 import { boardingDetails, destinationWeather, bindWeatherButtons, positionText, statusClass, arrivalKindLabel } from "./flight-details.js";
 import { clearFlightMaps, renderFlightMap } from "./flight-map.js";
@@ -80,7 +81,12 @@ async function searchFlights(form, mode) {
     showResults(flights, flightNumber, date, mode);
   } catch (error) {
     if (search !== latestSearch) return;
-    results.innerHTML = `<div class="notice notice-error" role="alert"><strong>Search could not be completed.</strong><p>${escapeHtml(error.message)}</p><p>Please try again. SkyPing does not replace a failed live search with demo data.</p></div>`;
+    results.innerHTML = `
+      <div class="notice notice-error" role="alert">
+        <strong>Search could not be completed.</strong>
+        <p>${escapeHtml(error.message)}</p>
+        <p>Please try again. SkyPing does not replace a failed live search with demo data.</p>
+      </div>`;
     status.textContent = "Flight search failed.";
   } finally {
     if (search === latestSearch) form.querySelector("button").disabled = false;

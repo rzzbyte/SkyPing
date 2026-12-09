@@ -1,3 +1,4 @@
+// Flight details shared by Explore and room pages, including weather at the arrival airport.
 import { api, escapeHtml } from "./page.js";
 import { formatFlightTime } from "./time.js";
 

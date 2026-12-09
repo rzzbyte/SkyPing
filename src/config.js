@@ -1,3 +1,4 @@
+// Read the server settings at startup. By default SkyPing uses public flight data.
 import "dotenv/config";
 import path from "node:path";
 

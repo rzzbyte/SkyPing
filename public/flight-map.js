@@ -1,3 +1,4 @@
+// Draw the route, reported position and progress using Leaflet and the bundled map data.
 import { flightProgress } from "./flight-progress.js";
 
 let coordinates;
@@ -58,19 +59,10 @@ async function drawGeography(map, caption) {
   }
 }
 
-export async function renderFlightMap(panel, flight, asOf) {
-  if (!coordinates) {
-    coordinates = fetch("/airports.json").then(response => {
-      if (!response.ok) throw Error();
-      return response.json();
-    }).catch(() => { coordinates = null; return {}; });
-  }
-  const airports = await coordinates;
-  if (!panel?.isConnected) return;
-  const origin = airports[flight.origin?.code];
-  const destination = nearestLongitude(airports[flight.destination?.code], origin);
-  const aircraft = flight.position && nearestLongitude([flight.position.latitude, flight.position.longitude], origin || destination);
-  const progress = flightProgress(flight, origin, destination, flight.scheduleAsOf ? Date.parse(flight.scheduleAsOf) : asOf);
+// Progress can still be shown when a map or aircraft position is unavailable.
+function showFlightProgress(panel, flight, origin, destination, asOf) {
+  const reportTime = flight.scheduleAsOf ? Date.parse(flight.scheduleAsOf) : asOf;
+  const progress = flightProgress(flight, origin, destination, reportTime);
   if (flight.scheduleAsOf) {
     const notice = document.createElement("small");
     notice.textContent = "Showing the saved schedule from " + new Date(flight.scheduleAsOf).toLocaleTimeString() + ".";
@@ -91,6 +83,22 @@ export async function renderFlightMap(panel, flight, asOf) {
     details.textContent = progress.label + (progress.remaining == null ? "" : " · " + progress.remaining.toLocaleString() + " mi to destination");
     panel.append(bar, details);
   }
+}
+
+export async function renderFlightMap(panel, flight, asOf) {
+  if (!coordinates) {
+    coordinates = fetch("/airports.json").then(response => {
+      if (!response.ok) throw Error();
+      return response.json();
+    }).catch(() => { coordinates = null; return {}; });
+  }
+  const airports = await coordinates;
+  if (!panel?.isConnected) return;
+  const origin = airports[flight.origin?.code];
+  const destination = nearestLongitude(airports[flight.destination?.code], origin);
+  const aircraft = flight.position && nearestLongitude([flight.position.latitude, flight.position.longitude], origin || destination);
+  showFlightProgress(panel, flight, origin, destination, asOf);
+
   const points = [origin, destination, aircraft].filter(Boolean);
   const caption = document.createElement("small");
   if (!window.L || !points.length) {

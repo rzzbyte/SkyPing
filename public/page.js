@@ -1,3 +1,4 @@
+// Shared browser helpers for HTML templates, API requests and status messages.
 export const app = document.querySelector("#app");
 
 // Each page copies its HTML template into the main content area.

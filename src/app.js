@@ -1,3 +1,4 @@
+// Express serves the pages and handles flight searches, airport weather and room requests.
 import express from "express";
 import { createWeatherLookup } from "./weather.js";
 import { readFileSync } from "node:fs";
