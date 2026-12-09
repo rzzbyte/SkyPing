@@ -1,3 +1,4 @@
+-- One row per pickup plan. The share ID opens the public page and the owner hash verifies edits.
 CREATE TABLE rooms (
   id TEXT PRIMARY KEY,
   flight_number TEXT NOT NULL,
@@ -17,6 +18,7 @@ CREATE TABLE rooms (
 CREATE INDEX rooms_share_id_idx ON rooms (share_id);
 CREATE INDEX rooms_provider_flight_idx ON rooms (provider_flight_id);
 
+-- One saved report per provider flight ID. Rooms tracking the same flight can reuse it.
 CREATE TABLE tracking_cache (
   provider_flight_id TEXT PRIMARY KEY,
   payload_json TEXT NOT NULL,

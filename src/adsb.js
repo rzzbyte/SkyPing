@@ -5,7 +5,9 @@ const base = "https://api.adsb.lol/v2";
 const operators = JSON.parse(readFileSync(new URL("./airline-codes.json", import.meta.url), "utf8"));
 const airlineByCallsign = new Map(Object.entries(operators).map(([airline, callsign]) => [callsign, airline]));
 const MAX_POSITION_AGE = 3 * 60_000;
+// Receiver observations use UTC dates, even when the airport is on a different local day.
 const utcDay = () => new Date().toISOString().slice(0, 10);
+// A missing instrument reading stays null. Zero is a real reading, for example when the aircraft is stopped.
 const number = value => typeof value === "number" && Number.isFinite(value) ? value : null;
 
 // Tickets use airline codes (WN4918). Receivers use radio callsigns (SWA4918).
@@ -24,18 +26,25 @@ function flightNumbers(value) {
   };
 }
 
+// Turn one downloaded aircraft report into a flight with a map position. Return null to skip an unusable report.
 function readAircraft(row, reportTime) {
+  // The receiver may pad a radio callsign with spaces. Clean it before matching it to a flight.
   const ident = (row.flight || "").trim().toUpperCase();
+  // Expect a three-letter airline callsign followed by digits (optionally a letter), and a six-digit hexadecimal aircraft address.
   if (!/^[A-Z]{3}\d{1,4}[A-Z]?$/.test(ident) || !/^[0-9a-f]{6}$/.test(row.hex)) return null;
+  // Latitude runs from -90 to 90 and longitude from -180 to 180. Both are needed to place a marker.
   if (number(row.lat) === null || Math.abs(row.lat) > 90) return null;
   if (number(row.lon) === null || Math.abs(row.lon) > 180) return null;
   if (number(row.seen_pos) === null || row.seen_pos < 0) return null;
 
+  // seen_pos is seconds since the last position. Subtract it from the feed timestamp in milliseconds.
   const time = reportTime - row.seen_pos * 1000;
   const age = Date.now() - time;
+  // Skip positions older than three minutes and timestamps more than 15 seconds ahead of our clock.
   if (age > MAX_POSITION_AGE || age < -15_000) return null;
   const timestamp = new Date(time).toISOString();
   const flightDate = timestamp.slice(0, 10);
+  // The altitude field can be the word "ground", a number in feet, or missing. Use it to choose the status label.
   const altitude = number(row.alt_baro);
   let status = "In coverage";
   if (row.alt_baro === "ground") status = "On ground";
@@ -44,8 +53,10 @@ function readAircraft(row, reportTime) {
   return {
     flightNumber: ident,
     flightDate,
+    // Pin this observation to a day and a specific aircraft because an airline can reuse a callsign.
     providerFlightId: `adsb:${flightDate}:${ident}:${row.hex}`,
     airlineStatus: status,
+    // A receiver reports where the plane is. Its destination and arrival time come from a separate schedule lookup.
     arrival: null,
     departureTime: null,
     origin: {},
@@ -63,15 +74,18 @@ function readAircraft(row, reportTime) {
   };
 }
 
+// Only attach a receiver position when the schedule identifies the aircraft and says its flight is active.
 function canTrack(flight) {
   return flight.registration && ["Departed", "En Route", "Airborne", "Active"].includes(flight.airlineStatus);
 }
 
+// Set up the public flight source used by Explore and by shared room refreshes.
 export function adsbProvider(fetchImpl, ProviderError) {
   const lookup = createScheduleLookup(fetchImpl);
   let nearbyCache;
   let suggestionsRequest;
   const lastPositions = new Map();
+  // Download a batch of receiver reports, discard unusable rows and remember the newest position for each aircraft.
   async function observations(path) {
     let report;
     try {
@@ -84,6 +98,7 @@ export function adsbProvider(fetchImpl, ProviderError) {
       if (error instanceof ProviderError) throw error;
       throw new ProviderError("The ADS-B receiver feed is unavailable. Try again shortly.");
     }
+    // Convert each raw aircraft row. filter(Boolean) drops the nulls returned for unusable positions.
     const flights = report.ac.map(row => readAircraft(row, report.now)).filter(Boolean);
     const cutoff = Date.now() - MAX_POSITION_AGE;
     for (const [id, previous] of lastPositions) {
@@ -98,12 +113,14 @@ export function adsbProvider(fetchImpl, ProviderError) {
     return flights;
   }
   const pendingFixes = new Map();
+  // Let callers looking for the same callsign share one position request while it is running.
   function fixes(ident) {
     if (!pendingFixes.has(ident)) {
       pendingFixes.set(ident, fetchFixes(ident).finally(() => pendingFixes.delete(ident)));
     }
     return pendingFixes.get(ident);
   }
+  // Look in memory for positions reported under this callsign within the last three minutes.
   function recentPositions(callsign) {
     const cutoff = Date.now() - MAX_POSITION_AGE;
     return [...lastPositions.values()].filter(flight =>
@@ -111,6 +128,7 @@ export function adsbProvider(fetchImpl, ProviderError) {
     );
   }
 
+  // Ask the receiver for this callsign. If the request fails, use a recent position we already received.
   async function fetchFixes(callsign) {
     try {
       const flights = await observations("/callsign/" + encodeURIComponent(callsign));
@@ -122,6 +140,7 @@ export function adsbProvider(fetchImpl, ProviderError) {
     }
   }
 
+  // Look up the ticket schedule and attach a matching aircraft position when available.
   async function searchFlights(value, date, selectedId) {
     const numbers = flightNumbers(value);
     if (!numbers) return [];
@@ -156,15 +175,18 @@ export function adsbProvider(fetchImpl, ProviderError) {
     return [];
   }
 
+  // Pick up to six distinct airline callsigns seen near JFK today, starting with the fastest aircraft.
   async function nearbyCallsigns() {
     const rows = await observations("/lat/40.64/lon/-73.78/dist/35");
     const eligible = rows.filter(f => airlineByCallsign.has(f.flightNumber.slice(0, 3)) && f.flightDate === utcDay())
       .sort((a, b) => (b.position.groundspeedKnots ?? 0) - (a.position.groundspeedKnots ?? 0));
     return [...new Set(eligible.map(f => f.flightNumber))].slice(0, 6);
   }
+  // Use whichever returns usable suggestions first: nearby aircraft or the JFK departure board.
   async function loadSuggestions() {
     const now = Date.now();
     const date = jfkDate(now);
+    // Attach the source, flight date and expiry time so the browser can label a suggestion correctly.
     async function board(source, request, ttl, flightDate) {
       const data = await request;
       if (!data.length) throw new Error("No suggestions");
@@ -184,11 +206,13 @@ export function adsbProvider(fetchImpl, ProviderError) {
   }
   return {
     mode: "adsb", searchFlights,
+    // Reuse suggestions until they expire and share a pending refresh between visitors.
     async nearby() {
       if (nearbyCache?.expires > Date.now()) return nearbyCache;
       if (!suggestionsRequest) suggestionsRequest = loadSuggestions().finally(() => { suggestionsRequest = null; });
       return suggestionsRequest;
     },
+    // Reload the specific flight selected for a room, using its provider ID to distinguish repeated flight numbers.
     async getFlight(id, snapshot) {
       const scheduled = /^schedule:(\d{4}-\d{2}-\d{2}):([A-Z0-9]{2}\d{1,4}):(\d+)$/.exec(id);
       if (scheduled) {

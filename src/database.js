@@ -10,11 +10,13 @@ const migrationFiles = fs.readdirSync(migrationsDirectory)
   .filter((name) => /^\d+_.+\.sql$/.test(name))
   .sort();
 
+// Load the SQLite file if it exists, apply any missing schema updates and return the room queries.
 export async function openDatabase(databasePath) {
   const wasmPath = require.resolve("sql.js/dist/sql-wasm.wasm");
   const SQL = await initSqlJs({ locateFile: () => wasmPath });
   fs.mkdirSync(path.dirname(databasePath), { recursive: true });
 
+  // sql.js works in memory. Read the existing SQLite file to restore previously saved rooms.
   const db = fs.existsSync(databasePath)
     ? new SQL.Database(fs.readFileSync(databasePath))
     : new SQL.Database();
@@ -22,6 +24,7 @@ export async function openDatabase(databasePath) {
   db.run("CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)");
   const applied = new Set(query(db, "SELECT name FROM schema_migrations").map((row) => row.name));
 
+  // Run each new SQL migration inside a transaction so an incomplete schema change can be rolled back.
   for (const name of migrationFiles) {
     if (applied.has(name)) continue;
     db.run("BEGIN");
@@ -35,6 +38,7 @@ export async function openDatabase(databasePath) {
     }
   }
 
+  // Export to a temporary file first, then replace the saved database once the write finishes.
   const persist = () => {
     const temporary = databasePath + ".tmp";
     fs.writeFileSync(temporary, Buffer.from(db.export()));
@@ -43,6 +47,7 @@ export async function openDatabase(databasePath) {
   persist();
 
   return {
+    // Look up one room by its share ID and turn its stored flight JSON back into a JavaScript object.
     getRoom(shareId) {
       const [row] = query(db, "SELECT * FROM rooms WHERE share_id = ?", [shareId]);
       if (!row) return null;
@@ -61,10 +66,12 @@ export async function openDatabase(databasePath) {
         ownerTokenHash: row.owner_token_hash
       };
     },
+    // Read the last saved report and its expiry time for this flight.
     getCachedTracking(providerFlightId) {
       const row = query(db, "SELECT * FROM tracking_cache WHERE provider_flight_id = ?", [providerFlightId])[0];
       return row ? { payload: JSON.parse(row.payload_json), fetchedAt: row.fetched_at, expiresAt: row.expires_at } : null;
     },
+    // Insert the latest report or replace the previous one for this flight ID.
     saveTracking(providerFlightId, payload, fetchedAt, expiresAt) {
       db.run(`INSERT INTO tracking_cache (provider_flight_id, payload_json, fetched_at, expires_at)
         VALUES (?, ?, ?, ?)
@@ -75,6 +82,7 @@ export async function openDatabase(databasePath) {
       [providerFlightId, JSON.stringify(payload), fetchedAt, expiresAt]);
       persist();
     },
+    // Insert the pickup plan, flight snapshot and owner-key hash, then write the database to disk.
     createRoom(room) {
       db.run(`INSERT INTO rooms (
         id, flight_number, flight_date, provider_flight_id, flight_snapshot, title,
@@ -96,6 +104,7 @@ export async function openDatabase(databasePath) {
       ]);
       persist();
     },
+    // Change the editable pickup details and return the newly saved room.
     updateRoom(shareId, changes, updatedAt) {
       db.run(`UPDATE rooms
         SET title = ?, pickup_note = ?, traveler_status = ?, updated_at = ?
@@ -104,12 +113,14 @@ export async function openDatabase(databasePath) {
       persist();
       return this.getRoom(shareId);
     },
+    // Delete the matching room and report whether a row was actually removed.
     deleteRoom(shareId) {
       db.run("DELETE FROM rooms WHERE share_id = ?", [shareId]);
       const deleted = db.getRowsModified() > 0;
       if (deleted) persist();
       return deleted;
     },
+    // Write the final database contents to disk before releasing the SQLite connection.
     close() {
       persist();
       db.close();
@@ -117,11 +128,13 @@ export async function openDatabase(databasePath) {
   };
 }
 
+// Apply outstanding schema changes without starting the web server.
 export async function migrateDatabase(databasePath) {
   const database = await openDatabase(databasePath);
   database.close();
 }
 
+// Bind values to SQL placeholders, collect the result rows and release the prepared statement.
 function query(db, sql, parameters = []) {
   const statement = db.prepare(sql);
   try {

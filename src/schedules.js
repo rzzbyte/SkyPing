@@ -2,11 +2,13 @@
 const base = "https://www.flightstats.com/v2/flight-tracker";
 const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
+// Keep the airport name, code, time zone and boarding details used on the flight card.
 function airport(raw) {
   return { code: raw.iata || raw.fs, city: raw.city, name: raw.name, timezone: raw.timeZoneRegionName,
     gate: raw.gate || null, terminal: raw.terminal || null };
 }
 
+// Fetch a FlightStats page and extract the flight records embedded in its HTML.
 async function readTracker(fetchImpl, url) {
   const response = await fetchImpl(url, { headers: { Accept: "text/html" }, signal: AbortSignal.timeout(6500) });
   if (!response.ok) throw Error("Schedule source unavailable");
@@ -17,12 +19,14 @@ async function readTracker(fetchImpl, url) {
   return tracker;
 }
 
+// Get the calendar date in New York so the departure board uses JFK’s local day.
 export function jfkDate(now = new Date()) {
   return new Intl.DateTimeFormat("en-CA", {
     timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit"
   }).format(now);
 }
 
+// Read the dated JFK board and suggest up to six flight numbers closest to the current time.
 export async function jfkDepartures(fetchImpl, date = jfkDate()) {
   const [year, month, day] = date.split("-");
   const url = base + "/departures/JFK?" + new URLSearchParams({ year, month, date: day });
@@ -37,6 +41,7 @@ export async function jfkDepartures(fetchImpl, date = jfkDate()) {
   return [...new Set(rows.map(row => row.carrier.fs + row.carrier.flightNumber))].slice(0, 6);
 }
 
+// Find the IDs of other departures that use this ticket number on the same day.
 function otherLegIds(tracker, date) {
   if (!Array.isArray(tracker.otherDays)) return [];
   const [year, month, day] = date.split("-");
@@ -50,6 +55,7 @@ function otherLegIds(tracker, date) {
   return [...ids];
 }
 
+// Check the carrier, number, departure date and optional flight ID before showing a schedule.
 function matchesRequest(flight, carrier, number, date, selectedId) {
   if (!flight?.schedule || !flight.departureAirport || !flight.arrivalAirport) return false;
   const ticket = flight.ticketHeader;
@@ -60,6 +66,7 @@ function matchesRequest(flight, carrier, number, date, selectedId) {
     && (!selectedId || selectedId === String(flight.flightId));
 }
 
+// Convert a schedule record into SkyPing’s flight format, including the most specific arrival time available.
 function formatFlight(flight, ident, date, url) {
   const schedule = flight.schedule;
   const detail = new URL(url);
@@ -88,10 +95,12 @@ function formatFlight(flight, ident, date, url) {
   return result;
 }
 
+// Build a lookup that shares pending requests and remembers recently loaded schedule pages.
 export function createScheduleLookup(fetchImpl) {
   const cache = new Map();
   const pending = new Map();
 
+  // Read the schedule and keep the aircraft registration used to match it to a receiver report.
   async function fetchPage(url) {
     const tracker = await readTracker(fetchImpl, url);
     if (!Object.hasOwn(tracker, "flight")) throw Error("Unreadable flight schedule");
@@ -101,6 +110,7 @@ export function createScheduleLookup(fetchImpl) {
     return tracker;
   }
 
+  // Reuse a recent schedule or fetch it again. Mark the saved copy with its timestamp if the refresh fails.
   async function page(url) {
     const cached = cache.get(url);
     if (cached && Date.now() - cached.fetched < 60000) return cached.tracker;
@@ -117,6 +127,7 @@ export function createScheduleLookup(fetchImpl) {
     return tracker;
   }
 
+  // Find the dated flight and any other matching legs, then return them in SkyPing’s format.
   return async function lookup(ident, date, selectedId) {
     const parts = /^([A-Z0-9]{2})(\d{1,4})$/.exec(ident);
     if (!parts) return [];

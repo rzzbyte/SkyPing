@@ -4,6 +4,7 @@ import { canStoreOwnerReferences, getOwnerReference, loadOwnedRoom, ownerHeaders
 import { positionText, statusClass } from "./flight-details.js";
 import { formatDateOnly } from "./time.js";
 
+// Prepare the form from the selected flight for creation or the owner’s saved room for editing.
 export async function renderRoomForm(mode, shareId) {
   const owner = shareId ? getOwnerReference(shareId) : null;
   let room = null;
@@ -64,6 +65,7 @@ export async function renderRoomForm(mode, shareId) {
   form.addEventListener("submit", event => saveRoom(event, flight, owner));
 }
 
+// Show which flight and date the pickup plan belongs to before the form is submitted.
 function flightSummary(flight, date) {
   let route;
   if (flight.providerFlightId.startsWith("adsb:")) {
@@ -90,6 +92,7 @@ function flightSummary(flight, date) {
     <p class="small-copy">Flight identity is fixed for this room. Only its title, note, and traveler status can be edited.</p>`;
 }
 
+// Send a new plan with POST or an owner’s edit with PATCH and handle the server’s response.
 async function saveRoom(event, flight, owner) {
   event.preventDefault();
   const form = event.currentTarget;

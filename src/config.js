@@ -12,6 +12,7 @@ export const config = {
   cacheSeconds
 };
 
+// Check the settings before opening a database or accepting requests.
 if (!["adsb", "demo", "live"].includes(config.mode)) {
   throw new Error("FLIGHT_DATA_MODE must be adsb, demo, or live.");
 }

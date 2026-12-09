@@ -4,6 +4,7 @@ import { getOwnerReference, loadOwnedRoom, ownerHeaders, readOwnerReferences, re
 import { statusClass } from "./flight-details.js";
 import { formatDateOnly } from "./time.js";
 
+// Read this browser’s saved room references and load the current pickup plans from the server.
 export async function renderRooms(mode) {
   app.innerHTML = `
     <section class="page-heading page-heading-row">
@@ -56,6 +57,7 @@ async function loadRoomEntry(owner) {
   }
 }
 
+// Show a saved reference that could not be loaded and let the user forget it.
 function missingRoom(shareId) {
   return `
     <div class="notice notice-warning">
@@ -66,6 +68,7 @@ function missingRoom(shareId) {
     </div>`;
 }
 
+// Build one saved-room entry with links and actions for its owner.
 function roomListCard(room) {
   const shareId = encodeURIComponent(room.shareId);
   let route = "ADS-B observation";
@@ -95,6 +98,7 @@ function roomListCard(room) {
   `;
 }
 
+// Confirm the deletion, send the owner key and remove the saved reference after the server succeeds.
 async function deleteRoom(shareId, mode) {
   if (!window.confirm("Delete this flight room? Anyone with its link will no longer be able to view it.")) return;
   const owner = getOwnerReference(shareId);

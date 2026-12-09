@@ -5,6 +5,7 @@ import { renderRooms } from "./rooms.js";
 import { renderRoom } from "./room.js";
 import { renderRoomForm } from "./room-form.js";
 
+// Read the URL and server settings, then display the matching SkyPing page.
 async function loadPage() {
   const path = location.pathname.replace(/\/+$/, "") || "/";
   const { data: config } = await api("/api/config");
@@ -43,6 +44,7 @@ async function loadPage() {
     </div>`;
 }
 
+// Mark the current section in the navigation bar.
 function markNavigation(page) {
   document.querySelector(`[data-nav="${page}"]`).setAttribute("aria-current", "page");
 }

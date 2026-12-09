@@ -90,11 +90,13 @@ export function roomRoutes({ database, provider, mode, cacheSeconds }) {
     response.status(204).end();
   });
 
+  // Save the flight report and the time when the room should check for a newer one.
   function rememberTracking(room, flight, fetchedAt) {
     const expiresAt = new Date(Date.parse(fetchedAt) + cacheSeconds * 1000).toISOString();
     database.saveTracking(room.providerFlightId, flight, fetchedAt, expiresAt);
   }
 
+  // Use the saved flight report while it is fresh, then ask the provider for an update.
   async function getTracking(room) {
     const cached = database.getCachedTracking(room.providerFlightId);
     const snapshot = { ...room.flight, flightDate: room.flightDate };
@@ -122,21 +124,25 @@ export function roomRoutes({ database, provider, mode, cacheSeconds }) {
   return router;
 }
 
+// Identify which provider created the room so its ID goes back to the correct source.
 function flightSource(room) {
   if (room.flight.demoFixture) return "demo";
   if (/^(adsb|schedule):/.test(room.providerFlightId)) return "adsb";
   return "live";
 }
 
+// Remove the private owner-key hash before sending the room to a browser.
 function publicRoom(room) {
   const { ownerTokenHash, ...visible } = room;
   return visible;
 }
 
+// Return an HTTP 400 response with the reason the submitted room could not be saved.
 function invalidRoom(response, message) {
   return response.status(400).json({ error: { code: "INVALID_ROOM", message } });
 }
 
+// Check the title, pickup note and allowed traveler statuses before writing to SQLite.
 function validateRoomFields(title, note, status) {
   if (typeof title !== "string" || !title.trim() || title.trim().length > 80) return "Room titles must be between 1 and 80 characters.";
   if (typeof note !== "string" || note.length > 280) return "Pickup notes must be 280 characters or fewer.";

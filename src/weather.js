@@ -3,6 +3,7 @@ export function createWeatherLookup(fetchImpl = fetch) {
   const cache = new Map();
   const pending = new Map();
 
+  // Request the station’s NOAA observation and extract its time, temperature and wind speed.
   async function observation(station) {
     const url = "https://aviationweather.gov/api/data/metar?ids=" + station + "&format=json";
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -23,6 +24,7 @@ export function createWeatherLookup(fetchImpl = fetch) {
     }
   }
 
+  // Save the new weather report or label a recent saved report as stale if the weather service fails.
   async function refresh(station, cached) {
     try {
       const data = await observation(station);
@@ -38,6 +40,7 @@ export function createWeatherLookup(fetchImpl = fetch) {
     }
   }
 
+  // Return a fresh saved observation or join the request already running for this station.
   return async function lookup(station) {
     const cached = cache.get(station);
     if (cached && Date.now() < cached.expires) return { data: cached.data };

@@ -6,6 +6,7 @@ const FLIGHT_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const TRAVELER_STATUSES = ["Traveling", "Waiting for pickup", "Ready for pickup"];
 
 export class FlightProviderError extends Error {
+  // Carry an HTTP status with a readable message so Express can explain provider failures.
   constructor(message, status = 503) {
     super(message);
     this.name = "FlightProviderError";
@@ -13,6 +14,7 @@ export class FlightProviderError extends Error {
   }
 }
 
+// Return a form error for an invalid flight number or date, or null when both pass.
 export function validateFlightSearch(flightNumber, flightDate) {
   if (typeof flightNumber !== "string" || !FLIGHT_NUMBER_PATTERN.test(flightNumber.trim().toUpperCase())) {
     return "Enter a valid flight number, such as AAL100 or UA 215.";
@@ -23,6 +25,7 @@ export function validateFlightSearch(flightNumber, flightDate) {
   return null;
 }
 
+// Check that the requested date falls within the search window supported by AeroAPI.
 export function validateLiveSearchDate(flightDate, today = new Date().toISOString().slice(0, 10)) {
   const earliest = shiftDate(today, -9);
   const latest = shiftDate(today, 1);
@@ -32,6 +35,7 @@ export function validateLiveSearchDate(flightDate, today = new Date().toISOStrin
   return null;
 }
 
+// Choose the source once at startup so the routes can use the same search and lookup methods in every mode.
 export function createFlightProvider({ mode, apiKey, cacheSeconds = 60, fetchImpl = fetch }) {
   if (mode === "adsb") return adsbProvider(fetchImpl, FlightProviderError);
   if (mode === "live") return aeroApiProvider(apiKey, cacheSeconds, fetchImpl);
@@ -39,9 +43,11 @@ export function createFlightProvider({ mode, apiKey, cacheSeconds = 60, fetchImp
 
   return {
     mode,
+    // Generate the dated sample results.
     async searchFlights(flightNumber, flightDate) {
       return demoFlights(flightNumber, flightDate);
     },
+    // Reload the specific flight selected for a room, using its provider ID to distinguish repeated flight numbers.
     async getFlight(providerFlightId, snapshot) {
       const flights = demoFlights(snapshot.flightNumber, snapshot.flightDate);
       const fixture = flights.find(flight => flight.providerFlightId === providerFlightId);
@@ -51,11 +57,13 @@ export function createFlightProvider({ mode, apiKey, cacheSeconds = 60, fetchImp
   };
 }
 
+// Set up FlightAware searches using the API key kept on the server.
 function aeroApiProvider(apiKey, cacheSeconds, fetchImpl) {
   if (!apiKey) {
     throw new FlightProviderError("Live flight data is selected, but the server has no AeroAPI key configured.", 503);
   }
 
+  // Send an authenticated AeroAPI request and turn network or provider failures into errors the page can show.
   async function request(path, query) {
     const url = new URL(`${API_ORIGIN}${path}`);
     for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
@@ -90,6 +98,7 @@ function aeroApiProvider(apiKey, cacheSeconds, fetchImpl) {
   return {
     mode: "live",
     cacheSeconds,
+    // Query FlightAware, then keep departures on the requested local date.
     async searchFlights(flightNumber, flightDate) {
       const window = searchWindow(flightDate);
       const requestedIdent = flightNumber.replace(/\s+/g, "").toUpperCase();
@@ -106,6 +115,7 @@ function aeroApiProvider(apiKey, cacheSeconds, fetchImpl) {
         .filter((flight) => localDepartureDate(flight.departureTime, flight.origin.timezone) === flightDate)
         .sort((a, b) => (a.departureTime || "").localeCompare(b.departureTime || ""));
     },
+    // Reload the specific flight selected for a room, using its provider ID to distinguish repeated flight numbers.
     async getFlight(providerFlightId) {
       const response = await request(`/flights/${encodeURIComponent(providerFlightId)}`, {
         ident_type: "fa_flight_id"
@@ -117,6 +127,7 @@ function aeroApiProvider(apiKey, cacheSeconds, fetchImpl) {
   };
 }
 
+// Translate FlightAware status fields into the label shown on the flight card.
 function airlineStatus(flight) {
   const text = typeof flight.status === "string" ? flight.status.trim() : "";
   const lower = text.toLowerCase();
@@ -129,6 +140,7 @@ function airlineStatus(flight) {
   return "Status unavailable";
 }
 
+// Prefer an actual arrival time, then an estimate, then the published schedule.
 function arrivalTime(flight) {
   const actual = flight.actual_in || flight.actual_on;
   if (actual) return { time: actual, kind: "actual" };
@@ -139,6 +151,7 @@ function arrivalTime(flight) {
   return null;
 }
 
+// Extract the latest supplied position and discard it if its coordinates cannot be plotted.
 function lastPosition(flight) {
   const position = flight.last_position || (Array.isArray(flight.positions) ? flight.positions.at(-1) : null);
   const latitude = finiteOrNull(position?.latitude);
@@ -155,6 +168,7 @@ function lastPosition(flight) {
   };
 }
 
+// Translate a FlightAware record into the same fields that the browser and rooms use for other sources.
 export function normalizeFlight(flight) {
   return {
     flightNumber: (flight.ident_icao || flight.ident_iata || flight.ident || "").replace(/\s+/g, "").toUpperCase(),
@@ -171,6 +185,7 @@ export function normalizeFlight(flight) {
   };
 }
 
+// Collect the airport codes, display name, city and time zone from an AeroAPI airport record.
 function normalizeAirport(airport) {
   return {
     station: airport?.code_icao || null,
@@ -181,15 +196,19 @@ function normalizeAirport(airport) {
   };
 }
 
+// Convert a supplied reading to a number while preserving missing readings as null.
 function finiteOrNull(value) {
   const number = Number(value);
   return value == null || String(value).trim() === "" || !Number.isFinite(number) ? null : number;
 }
 
+// Build repeatable sample flights for the requested number and date when demo mode is selected.
 function demoFlights(flightNumber, flightDate) {
   const ident = flightNumber.replace(/\s+/g, "").toUpperCase();
   const day = Date.parse(`${flightDate}T00:00:00Z`);
+  // Turn a sample hour and minute into a UTC timestamp on the date the visitor selected.
   const makeTime = (hours, minutes = 0) => new Date(day + hours * 3600000 + minutes * 60000).toISOString();
+  // Create one sample flight with the same fields the browser receives from a live source.
   const make = (key, status, route, position, arrivalKind, departureHour, arrivalHour) => {
     const arrival = status === "Canceled" ? null : {
       time: makeTime(arrivalHour),
@@ -233,16 +252,19 @@ function demoFlights(flightNumber, flightDate) {
   ];
 }
 
+// Search adjacent UTC dates so a departure near local midnight can still be found.
 function searchWindow(flightDate) {
   return { start: shiftDate(flightDate, -1), end: shiftDate(flightDate, 1) };
 }
 
+// Move a calendar date forward or backward by the specified number of UTC days.
 function shiftDate(date, offset) {
   const value = new Date(`${date}T00:00:00Z`);
   value.setUTCDate(value.getUTCDate() + offset);
   return value.toISOString().slice(0, 10);
 }
 
+// Convert a departure timestamp to the origin airport’s calendar date for matching the search.
 function localDepartureDate(value, timezone) {
   if (!value) return null;
   try {
@@ -259,6 +281,7 @@ function localDepartureDate(value, timezone) {
   }
 }
 
+// Round-trip the date through JavaScript to reject impossible entries such as February 30.
 function isRealDate(value) {
   const parsed = new Date(`${value}T00:00:00Z`);
   return Number.isFinite(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;

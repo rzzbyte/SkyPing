@@ -5,16 +5,19 @@ let coordinates;
 let geography;
 const maps = new Set();
 
+// Release Leaflet maps when the page replaces its results.
 export function clearFlightMaps() {
   for (const map of maps) map.remove();
   maps.clear();
 }
 
+// Move a point to the nearest map copy so routes crossing the date line stay together.
 function nearestLongitude(point, reference) {
   if (!point || !reference) return point;
   return [point[0], point[1] + 360 * Math.round((reference[1] - point[1]) / 360)];
 }
 
+// Load the bundled geographic outlines and draw them behind the flight markers.
 async function drawGeography(map, caption) {
   const L = window.L;
   try {
@@ -32,6 +35,7 @@ async function drawGeography(map, caption) {
     };
     map.createPane("geography").style.zIndex = 250;
     const copies = new Map();
+    // Add or remove copies of the geographic background as the user pans across the date line.
     function drawVisibleWorlds() {
       const bounds = map.getBounds();
       const first = Math.floor((bounds.getWest() + 180) / 360);
@@ -85,6 +89,7 @@ function showFlightProgress(panel, flight, origin, destination, asOf) {
   }
 }
 
+// Look up airport coordinates, draw the available points and fit them into one map view.
 export async function renderFlightMap(panel, flight, asOf) {
   if (!coordinates) {
     coordinates = fetch("/airports.json").then(response => {

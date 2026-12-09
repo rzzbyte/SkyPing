@@ -4,16 +4,19 @@ import { promisify } from "node:util";
 
 const scrypt = promisify(scryptCallback);
 
+// Generate the random private key given to the browser that creates a room.
 export function createOwnerCredential() {
   return randomBytes(32).toString("base64url");
 }
 
+// Mix the key with a random salt and save the derived hash for future owner checks.
 export async function hashOwnerCredential(credential) {
   const salt = randomBytes(16);
   const key = await scrypt(credential, salt, 64);
   return `scrypt$${salt.toString("base64url")}$${Buffer.from(key).toString("base64url")}`;
 }
 
+// Hash the supplied key with the stored salt and compare the result with the saved hash.
 export async function verifyOwnerCredential(credential, storedHash) {
   if (typeof credential !== "string" || !credential || typeof storedHash !== "string") return false;
   const [algorithm, saltText, hashText] = storedHash.split("$");
@@ -26,12 +29,14 @@ export async function verifyOwnerCredential(credential, storedHash) {
   return timingSafeEqual(actual, expected);
 }
 
+// Extract the owner key sent in the request’s Authorization header.
 export function getBearerCredential(request) {
   const value = request.get("authorization") || "";
   const match = /^Bearer ([A-Za-z0-9_-]{32,64})$/.exec(value);
   return match?.[1] || null;
 }
 
+// Let Express continue to the owner route only after the submitted key passes verification.
 export async function requireOwner(request, response, next) {
   const credential = getBearerCredential(request);
   try {

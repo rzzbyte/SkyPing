@@ -21,6 +21,7 @@ const server = app.listen(config.port, () => {
   console.log(`SkyPing is running at http://localhost:${config.port} (${config.mode.toUpperCase()} flight data)`);
 });
 
+// When the server is stopped, finish open requests and flush the SQLite database to disk.
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.on(signal, () => {
     server.close(() => {

@@ -27,6 +27,27 @@ Open [SkyPing on this computer](http://localhost:3000). For development, `npm ru
 
 For a two-person demo, one presenter can show the search, map and destination weather. Hand over when a flight has been selected. The second presenter can create the pickup room, open the shared link in a private window, then return to the original browser to edit and delete.
 
+## If someone points at a function
+
+Start with three questions. Who calls it? What does it receive? What can it return?
+
+**Example: `readAircraft(row, reportTime)` in [src/adsb.js](src/adsb.js).** A receiver can see many planes at once. The `observations` function downloads the report, then calls `readAircraft` once for each plane in the list.
+
+1. **Identify the plane.** `row.flight` is its radio callsign, such as `SWA4918`. `.trim()` removes padding and `.toUpperCase()` makes comparisons consistent. `row.hex` identifies the aircraft. The two patterns check that both identifiers have the expected format.
+2. **Check where and when it was seen.** Latitude and longitude must be valid. `seen_pos` tells us how many seconds before the report the position was observed. If the report was stamped 12:00:00 and `seen_pos` is 8, the marker belongs to 11:59:52. Multiplying by 1,000 converts seconds to milliseconds.
+3. **Decide what the caller gets.** A bad or old position returns `null`. A usable row returns a flight object with coordinates, observation time, and any available speed, heading and altitude. A receiver-only record leaves the route and arrival time empty. The schedule lookup supplies those separately.
+4. **Follow the result.** In `report.ac.map(...).filter(Boolean)`, `.map()` runs the conversion for every aircraft and `.filter(Boolean)` removes the rejected rows. A matching observation can then supply the plane marker on a scheduled flight.
+
+**Other lines you may be asked about**
+
+| When you see | What to say |
+| --- | --- |
+| `await fetch(...)` | This function waits for the HTTP response. Other requests can still run while it waits. |
+| `flight.position?.latitude` | Read latitude if a position exists. An absent position produces `undefined`. |
+| `value ?? fallback` | Use the fallback only if the value is missing. Zero remains a valid speed or temperature. |
+| `WHERE share_id = ?` | SQLite binds the supplied room ID to the placeholder so it is treated as data. |
+| `next()` in the owner check | The key matched, so Express can run the handler that edits or deletes the room. |
+
 ## Follow one room through the code
 
 1. **Show the page.** `public/index.html` contains the header, navigation, Home page and HTML forms for searching and editing. All pages use `public/styles.css`. In `public/app.js`, the URL decides which page to display.

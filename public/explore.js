@@ -7,6 +7,7 @@ import { formatClockTime, formatDateOnly, formatFlightTime, localDateToday } fro
 // Ignore an older response when the visitor starts a new search.
 let latestSearch = 0;
 
+// Display the search form, set its starting date and connect its submit and suggestion controls.
 export function renderExplore(mode) {
   showTemplate("explore-page");
   const form = document.querySelector("#search-form");
@@ -33,6 +34,7 @@ export function renderExplore(mode) {
   if (form.elements.flightNumber.value) form.requestSubmit();
 }
 
+// Fetch suggested flight numbers and connect each suggestion to a dated search.
 async function loadNearbyFlights(form) {
   const nearby = document.querySelector("#nearby");
   try {
@@ -60,6 +62,7 @@ async function loadNearbyFlights(form) {
   }
 }
 
+// Read the number and date from the form, ask Express for matches and handle empty or failed searches.
 async function searchFlights(form, mode) {
   const results = document.querySelector("#flight-results");
   const status = document.querySelector("#search-status");
@@ -93,6 +96,7 @@ async function searchFlights(form, mode) {
   }
 }
 
+// Display the search outcome and wire each result to its map, weather and room actions.
 function showResults(flights, flightNumber, date, mode) {
   const results = document.querySelector("#flight-results");
   const count = flights.length + (flights.length === 1 ? " flight" : " flights");
@@ -127,6 +131,7 @@ function showResults(flights, flightNumber, date, mode) {
   });
 }
 
+// Build the HTML for one search result, including the button that selects this particular flight.
 function flightCard(flight, index) {
   let positionHint = '<p class="position-hint muted-copy">No reported position available for this flight.</p>';
   if (flight.position) {
@@ -154,6 +159,7 @@ function flightCard(flight, index) {
   `;
 }
 
+// Describe the route using the airport information supplied for this flight.
 function routeDetails(flight) {
   if (flight.providerFlightId.startsWith("adsb:")) {
     return `<h2>${escapeHtml(flight.aircraftType || "Aircraft")} · Receiver observation</h2><p>${escapeHtml(positionText(flight))}</p><p class="small-copy">Route and arrival time unavailable from this feed.</p>`;

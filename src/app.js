@@ -9,6 +9,7 @@ import { FlightProviderError, validateFlightSearch, validateLiveSearchDate } fro
 
 const weatherStations = JSON.parse(readFileSync(new URL("./weather-stations.json", import.meta.url), "utf8"));
 
+// Connect the flight and weather sources, room routes and browser files to one Express app.
 export function createApp({ database, provider, mode, cacheSeconds = 60 }) {
   const app = express();
   const lookupWeather = createWeatherLookup();
@@ -16,6 +17,7 @@ export function createApp({ database, provider, mode, cacheSeconds = 60 }) {
   const searchLimiter = limitRequests(20, "Flight searches are temporarily limited. Please try again shortly.");
 
   app.disable("x-powered-by");
+  // Tell the browser which sources it may load scripts, styles and map images from.
   app.use(helmet({
     contentSecurityPolicy: {
       directives: {
@@ -33,10 +35,12 @@ export function createApp({ database, provider, mode, cacheSeconds = 60 }) {
   }));
   app.use(express.json({ limit: "16kb", strict: true }));
 
+  // The browser asks which flight mode to display and how often to refresh a room.
   app.get("/api/config", (request, response) => {
     response.json({ data: { mode, refreshSeconds: cacheSeconds } });
   });
 
+  // Resolve the arrival airport to its weather station before requesting an observation.
   app.get("/api/weather/:station", publicLimiter, async (request, response) => {
     const code = request.params.station;
     if (!/^(?:[A-Z]{3}|[A-Z][A-Z0-9]{3})$/.test(code)) {
@@ -53,11 +57,13 @@ export function createApp({ database, provider, mode, cacheSeconds = 60 }) {
     }
   });
 
+  // Return flight suggestions for the Explore buttons.
   app.get("/api/flights/nearby", publicLimiter, async (request, response) => {
     if (!provider.nearby) return response.status(404).json({ error: { message: "Nearby tracking requires ADS-B mode." } });
     response.json(await provider.nearby());
   });
 
+  // Read the search form values from the URL, validate them, then return matching flights as JSON.
   app.get("/api/flights", searchLimiter, async (request, response) => {
     const flightNumber = typeof request.query.flightNumber === "string"
       ? request.query.flightNumber.trim().toUpperCase()
@@ -84,13 +90,16 @@ export function createApp({ database, provider, mode, cacheSeconds = 60 }) {
     response.status(404).json({ error: { code: "NOT_FOUND", message: "API route not found." } });
   });
 
+  // Serve Leaflet from the installed dependency and SkyPing’s own HTML, CSS and JavaScript from public.
   app.use("/map-assets", express.static("node_modules/leaflet/dist"));
   app.use(express.static("public", { index: false, maxAge: mode === "live" ? "1h" : 0 }));
+  // Send the same HTML shell for page URLs so a shared link works when opened directly.
   app.use((request, response, next) => {
     if (request.method !== "GET" || request.path.startsWith("/api/")) return next();
     return response.sendFile("index.html", { root: "public" });
   });
 
+  // Convert errors passed through Express into HTTP status codes and messages the browser can display.
   app.use((error, request, response, next) => {
     if (response.headersSent) return next(error);
     if (error instanceof FlightProviderError) {
@@ -111,6 +120,7 @@ export function createApp({ database, provider, mode, cacheSeconds = 60 }) {
   return app;
 }
 
+// Cap requests per client within a minute and send a readable error when the limit is reached.
 function limitRequests(limit, message) {
   return rateLimit({
     windowMs: 60_000,

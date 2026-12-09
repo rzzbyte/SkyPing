@@ -2,6 +2,7 @@
 import { api, escapeHtml } from "./page.js";
 import { formatFlightTime } from "./time.js";
 
+// Build the weather button using the arrival airport’s station or airport code.
 export function destinationWeather(airport) {
   if (!airport?.code) return "";
   const label = airport.city ? airport.city + " (" + airport.code + ")" : airport.code;
@@ -13,12 +14,14 @@ export function destinationWeather(airport) {
     </div>`;
 }
 
+// Connect each weather button in the displayed section to its airport lookup.
 export function bindWeatherButtons(container) {
   for (const button of container.querySelectorAll("[data-weather]")) {
     button.addEventListener("click", () => showWeather(button));
   }
 }
 
+// Fetch weather for the clicked airport and show the observation or error beside its button.
 async function showWeather(button) {
   const output = button.nextElementSibling;
   button.disabled = true;
@@ -39,12 +42,14 @@ async function showWeather(button) {
   }
 }
 
+// Format signed coordinates as degrees with north, south, east and west labels.
 export function coordinatesText(position) {
   const { latitude, longitude } = position;
   return Math.abs(latitude).toFixed(3) + "° " + (latitude < 0 ? "S" : "N") + ", " +
     Math.abs(longitude).toFixed(3) + "° " + (longitude < 0 ? "W" : "E");
 }
 
+// Combine the reported location with altitude and speed when the source supplies them.
 export function positionText(flight) {
   const pos = flight.position;
   if (!pos) return "Position unavailable";
@@ -54,6 +59,7 @@ export function positionText(flight) {
   return parts.join(" · ");
 }
 
+// Show the departure gate, terminal and schedule link when the flight has a published schedule.
 export function boardingDetails(flight, showTime = false) {
   if (!flight.scheduleUrl) return "";
   const airportDetails = [flight.origin.terminal && "Terminal " + flight.origin.terminal,
@@ -62,6 +68,7 @@ export function boardingDetails(flight, showTime = false) {
     <p class="small-copy"><a href="${escapeHtml(flight.scheduleUrl)}" target="_blank" rel="noreferrer">FlightStats schedule and status</a></p>`;
 }
 
+// Choose the CSS color class for the flight’s status badge.
 export function statusClass(status = "") {
   const lower = status.toLowerCase();
   if (lower.includes("cancel")) return "status-canceled";
@@ -70,6 +77,7 @@ export function statusClass(status = "") {
   return "status-scheduled";
 }
 
+// Tell the reader whether the displayed arrival time is scheduled, estimated or actual.
 export function arrivalKindLabel(arrival) {
   if (!arrival?.time) return "Arrival estimate unavailable";
   if (arrival.kind === "actual") return "Actual arrival";

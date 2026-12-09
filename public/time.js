@@ -3,6 +3,7 @@ export function getViewerTimeZone() {
   return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
 }
 
+// Show a timestamp as a dated local time in the specified time zone.
 export function formatFlightTime(value, timeZone = getViewerTimeZone()) {
   if (!value || !Number.isFinite(Date.parse(value))) return "Unavailable";
   try {
@@ -20,6 +21,7 @@ export function formatFlightTime(value, timeZone = getViewerTimeZone()) {
   }
 }
 
+// Show the clock time and zone for a timestamp without repeating its date.
 export function formatClockTime(value, timeZone = getViewerTimeZone()) {
   if (!value || !Number.isFinite(Date.parse(value))) return "Unavailable";
   try {
@@ -34,6 +36,7 @@ export function formatClockTime(value, timeZone = getViewerTimeZone()) {
   }
 }
 
+// Display a calendar date without moving it into a neighboring day through time-zone conversion.
 export function formatDateOnly(value) {
   if (!value) return "Date unavailable";
   const date = new Date(`${value}T12:00:00Z`);
@@ -42,6 +45,7 @@ export function formatDateOnly(value) {
     : "Date unavailable";
 }
 
+// Build the search form’s default date from the visitor’s local calendar.
 export function localDateToday() {
   const parts = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
   const value = Object.fromEntries(parts.map(({ type, value }) => [type, value]));

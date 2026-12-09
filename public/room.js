@@ -5,6 +5,7 @@ import { clearFlightMaps, renderFlightMap } from "./flight-map.js";
 import { getOwnerReference, shareRoom } from "./room-access.js";
 import { formatDateOnly, formatFlightTime, getViewerTimeZone } from "./time.js";
 
+// Load the shared room by its link and schedule tracking refreshes.
 export async function renderRoom(shareId, refreshSeconds) {
   app.innerHTML = `<p class="inline-loading"><span class="spinner" aria-hidden="true"></span>Loading this flight room…</p>`;
   try {
@@ -24,6 +25,7 @@ export async function renderRoom(shareId, refreshSeconds) {
   }
 }
 
+// Fill the room page with the saved pickup plan and the latest available tracking report.
 function displayRoom({ room, tracking }, shareId) {
   clearFlightMaps();
   const flight = tracking.data || room.flight;
@@ -107,6 +109,7 @@ function displayRoom({ room, tracking }, shareId) {
   renderFlightMap(app.querySelector(".flight-tracker"), flight, tracking.stale ? Date.parse(tracking.fetchedAt) : Date.now());
 }
 
+// Request the current room report and update the page when it arrives.
 async function refreshRoom(shareId, showMessage) {
   const button = document.querySelector("#refresh-room");
   const message = document.querySelector("#refresh-message");
@@ -126,6 +129,7 @@ async function refreshRoom(shareId, showMessage) {
   }
 }
 
+// Format the available aircraft readings for the tracking section of a shared room.
 function positionSummary(position) {
   if (!position) return "";
   const altitude = position.altitudeHundredsOfFeet;
@@ -141,6 +145,7 @@ function positionSummary(position) {
     </div>`;
 }
 
+// Label the source used for the flight details displayed in the room.
 function dataSource(flight, receiver) {
   if (flight.demoFixture) return "Classroom example flight.";
   if (receiver || flight.scheduleUrl) return adsbCredit();
